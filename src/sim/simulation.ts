@@ -54,6 +54,8 @@ export type Series = Record<(typeof SERIES_KEYS)[number], number[]>;
 export interface MemberSeries {
   asc: Record<Stat, (number | null)[]>;
   total: Record<Stat, (number | null)[]>;
+  /** Skill levels. */
+  level: Record<Stat, (number | null)[]>;
   /** Index into TaskUsage.names of the task the member spent most of each sample interval on. */
   task: (number | null)[];
 }
@@ -609,10 +611,11 @@ export class Simulation {
     for (const m of this.gang.members) {
       let rec = this.memberSeries[m.name];
       if (!rec) {
-        rec = { asc: emptyStats(), total: emptyStats(), task: new Array(n - 1).fill(null) };
+        rec = { asc: emptyStats(), total: emptyStats(), level: emptyStats(), task: new Array(n - 1).fill(null) };
         for (const st of STATS) {
           rec.asc[st] = new Array(n - 1).fill(null);
           rec.total[st] = new Array(n - 1).fill(null);
+          rec.level[st] = new Array(n - 1).fill(null);
         }
         this.memberSeries[m.name] = rec;
       }
@@ -620,6 +623,7 @@ export class Simulation {
         const asc = F.calculateAscensionMult(m[`${st}_asc_points`] as number);
         rec.asc[st].push(asc);
         rec.total[st].push(asc * (m[`${st}_mult`] as number));
+        rec.level[st].push(m[st] as number);
       }
     }
     // Task usage over the interval that just ended.
@@ -644,6 +648,7 @@ export class Simulation {
       for (const st of STATS) {
         while (rec.asc[st].length < n) rec.asc[st].push(null);
         while (rec.total[st].length < n) rec.total[st].push(null);
+        while (rec.level[st].length < n) rec.level[st].push(null);
       }
     }
   }

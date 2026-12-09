@@ -91,7 +91,7 @@ and prints its path at the end. `--open` opens it when the run finishes. The rep
   task, and a timeline row per member coloured by their main task. Tasks are counted at every gang
   update, so short switches such as one-tick Territory Warfare for power are included
 - each member's ascension multipliers for every stat, once excluding and once including
-  equipment and augmentations
+  equipment and augmentations, then each member's skill levels
 - a histogram of how long the script held the thread on each wake
 
 With `--seeds`, the lines are medians with p10–p90 bands. With `compare`, both scripts are drawn

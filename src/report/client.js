@@ -528,14 +528,16 @@
       for (const [kind, title, note] of [
         ["asc", "Ascension multipliers (excluding equipment)", "The multiplier each member has earned from ascending."],
         ["total", "Ascension multipliers (including equipment)", "Ascension multiplier times the member's equipment and augmentation multipliers."],
+        ["level", "Skill levels", "Each member's skill level. Drops are ascensions, which reset experience."],
       ]) {
+        if (!g.members[names[0]][kind]) continue;
         const grid = section(title + label, note + seedNote);
         for (const st of stats) {
           chart(grid, {
             title: st,
             t: g.t,
             log: true,
-            yFmt: fmt.mult,
+            yFmt: kind === "level" ? fmt.num : fmt.mult,
             height: 150,
             legend: st === stats[0],
             lines: names.map((n, i) => ({ label: n, color: DATA.palette[i % DATA.palette.length], values: g.members[n][kind][st] })),

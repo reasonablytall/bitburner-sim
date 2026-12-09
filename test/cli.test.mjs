@@ -137,6 +137,7 @@ test("every run writes an HTML report with series, member multipliers and a hold
   assert.ok(g.tasks.names.includes("Train Combat"));
   assert.equal(g.tasks.members.length, g.tasks.names.length);
   assert.equal(m1.task.length, g.t.length);
+  assert.equal(m1.level.str.length, g.t.length);
   assert.doesNotMatch(html, /<script src=/, "no external scripts");
 });
 
