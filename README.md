@@ -79,21 +79,45 @@ bitburner-sim gang run dist/gang.js -- --aggressive 5
 
 Run `bitburner-sim --help` for every option.
 
+### Report
+
+Every run also writes a self-contained HTML report to your temp folder (`$TMPDIR/bitburner-sim/`)
+and prints its path at the end. `--open` opens it when the run finishes. The report contains:
+
+- the text summary
+- charts over game time: respect, wanted level penalty, territory, power, gang income, money,
+  faction reputation, members and the lowest clash win chance
+- each member's ascension multipliers for every stat, once excluding and once including
+  equipment and augmentations
+- a histogram of how long the script held the thread on each wake
+
+With `--seeds`, the lines are medians with p10–p90 bands. With `compare`, both scripts are drawn
+on the same charts. Hover a chart to read values.
+
+The charts don't use a chart library. `src/report/client.js` draws every line pixel by pixel into
+a canvas at device resolution (Bresenham), so lines are exactly 1px wide with no anti-aliasing.
+The colours are Bitburner's default theme.
+
 ### Live progress
 
 While a run is going, a status block redraws in place on stderr:
 
 ```
-bitburner-sim gang run dist/gang.js · scenario fresh · seed 1
-█████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 48.5%
-game time 11h38m / 24h00m   speed 8.84kx   wall 4.7s
-members   12 / 12   respect 3.36m (+749.57/s)   wanted penalty -2.48%
-territory 15.0%   power 166.66   min clash win 57.5%   warfare on   deaths 0
-money     $32.07b   gang income $5.13m/s   faction rep 126.83k
-script    20,954 wakes · busy 4.5s (95.8% of wall) · max 3.5ms @ 6h50m · ○ waiting
+bitburner-sim gang run examples/warfare-gang.js · scenario fresh · seed 1
+██████████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░ 57.1%
+game time 13h42m / 24h00m   speed 8.61kx   wall 5.7s
+members 12 / 12   deaths 0   warfare on   min clash win 55.7%
+respect        9.93m (+1.18k/s)          ▁▁▁▁▁▁▁▁▃▃▄▅▆▆▆▇▇▇▇▇▇▇▇▇▇███████████████
+wanted penalty -0.89%                    ▄▄▄███▇▇▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
+territory      15.8%                     ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▃▆▆▇▇▇█
+power          123.66                    ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃▅▅▆▆▆▇▇▇▇████▇▇▇▇▇▇▇
+gang income    $8.16m/s                  ▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▂▂▃▃▃▄▄▅▅▅▅▆▆▆▇▇████
+money          $77.13b   faction rep 228.99k
+script    24,664 wakes · busy 5.5s (95.2% of wall) · max 3.9ms @ 4h36m · ● in script 0ms
 ```
 
-`ns.tprint` output, member deaths and warnings print above it with their game time. With several
+Sparklines show each stat from the start of the run up to now (respect, power and income on a log
+scale). `ns.tprint` output, member deaths and warnings print above the block with their game time. With several
 seeds you get one line per run. When stderr isn't a terminal, a progress line prints every 10%.
 `--no-live` turns this off.
 

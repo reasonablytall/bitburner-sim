@@ -11,6 +11,18 @@ import { LiveView } from "./report/live.js";
 import * as summary from "./report/summary.js";
 import type { Job } from "./job.js";
 import type { RunResult } from "./sim/simulation.js";
+import { buildReport, writeReport, type ReportGroup } from "./report/html.js";
+import { pathToFileURL } from "node:url";
+import { spawn } from "node:child_process";
+
+function openFile(file: string): void {
+  const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "explorer" : "xdg-open";
+  try {
+    spawn(cmd, [file], { stdio: "ignore", detached: true }).unref();
+  } catch {
+    /* best effort */
+  }
+}
 
 const VERSION = "0.1.0";
 
@@ -35,9 +47,10 @@ Run options:
   --lenient             Warn instead of failing when the script calls an ns function that isn't simulated
   --stop-on-exit        End the run when the script exits (default: keep simulating the gang)
   --trace <file>        Write a time series (.jsonl or .csv); per-seed files get .seed-N added
-  --trace-interval <t>  Time between trace rows (default 60s)
+  --trace-interval <t>  Time between samples for the report and trace (default: about 1,500 per run)
   --log <file>          Write the script's log (ns.print and function logs) with game timestamps
   --json <file>         Write full results as JSON
+  --open                Open the HTML report when done (it is always written to a temp folder)
   --hang-timeout <t>    Fail a run if the script holds the thread this long without yielding (default 10s)
   --no-live             Don't draw live progress
   -h, --help            Show this help
@@ -79,7 +92,8 @@ const RUN_OPTIONS = {
   lenient: { type: "boolean", default: false },
   "stop-on-exit": { type: "boolean", default: false },
   trace: { type: "string" },
-  "trace-interval": { type: "string", default: "60s" },
+  "trace-interval": { type: "string" },
+  open: { type: "boolean", default: false },
   log: { type: "string" },
   json: { type: "string" },
   "hang-timeout": { type: "string", default: "10s" },
@@ -108,7 +122,10 @@ async function runCommand(kind: "run" | "compare", argv: string[]): Promise<numb
   try {
     scenario = loadScenario(o.scenario);
     durationMs = parseDuration(o.duration!);
-    traceIntervalMs = parseDuration(o["trace-interval"]!);
+    // About 1,500 samples per run by default, on a multiple of the gang's 2s update.
+    traceIntervalMs = o["trace-interval"]
+      ? parseDuration(o["trace-interval"])
+      : Math.max(2000, Math.round(durationMs / 1500 / 2000) * 2000);
     hangTimeoutMs = parseDuration(o["hang-timeout"]!);
     until = parseConditions(o.until);
   } catch (e) {
@@ -170,34 +187,41 @@ async function runCommand(kind: "run" | "compare", argv: string[]): Promise<numb
   const failed = states.filter((s) => s.status === "failed");
   for (const s of failed) process.stderr.write(`\n${s.job.label} failed: ${s.failure}\n`);
 
-  process.stdout.write("\n");
+  let text = "";
+  let groups: ReportGroup[] = [];
   if (kind === "run") {
-    if (results.length === 1) process.stdout.write(summary.single(results[0]) + "\n");
+    if (results.length === 1) text = summary.single(results[0]);
     else if (results.length > 1) {
-      process.stdout.write(
-        summary.aggregate(
-          results,
-          `${summary.header(results[0]).split("\n")[0].replace(/ · seed \S+/, ` · ${results.length} seeds`)}\n` +
-            `script ${positionals[0]} · ${formatDuration(durationMs)} each`,
-        ) + "\n",
+      text = summary.aggregate(
+        results,
+        `${summary.header(results[0]).split("\n")[0].replace(/ · seed \S+/, ` · ${results.length} seeds`)}\n` +
+          `script ${positionals[0]} · ${formatDuration(durationMs)} each`,
       );
       const ends = results.map(summary.endLine).filter(Boolean);
-      if (ends.length) process.stdout.write("\n" + [...new Set(ends)].join("\n") + "\n");
+      if (ends.length) text += "\n\n" + [...new Set(ends)].join("\n");
     }
+    groups = [{ label: labels[0], results }];
   } else {
     const a = states.filter((s, i) => i < seeds.length && s.result).map((s) => s.result!);
     const b = states.filter((s, i) => i >= seeds.length && s.result).map((s) => s.result!);
     if (a.length && b.length) {
-      process.stdout.write(
-        summary.compare(
-          a,
-          b,
-          labels[0],
-          labels[1],
-          `bitburner-sim compare · game ${a[0].game.version} (${a[0].game.commit}) · scenario ${scenario.name} · ${seeds.length} seeds · ${formatDuration(durationMs)}`,
-        ) + "\n",
+      text = summary.compare(
+        a,
+        b,
+        labels[0],
+        labels[1],
+        `bitburner-sim compare · game ${a[0].game.version} (${a[0].game.commit}) · scenario ${scenario.name} · ${seeds.length} seeds · ${formatDuration(durationMs)}`,
       );
     }
+    groups = [{ label: labels[0], results: a }, { label: labels[1], results: b }];
+  }
+  if (text) process.stdout.write("\n" + text + "\n");
+
+  if (results.length) {
+    const title = kind === "run" ? `bitburner-sim · ${positionals[0]}` : `bitburner-sim · ${labels[0]} vs ${labels[1]}`;
+    const file = writeReport(buildReport({ title, summaryText: text, groups }), labels.join("-vs-"));
+    process.stdout.write(`\nReport: ${pathToFileURL(file).href}\n`);
+    if (o.open) openFile(file);
   }
 
   if (o.json) {

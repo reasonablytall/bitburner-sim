@@ -42,6 +42,23 @@ export type SimEvent =
   | { type: "script-exit"; gameMs: number }
   | { type: "script-error"; gameMs: number; message: string };
 
+export const STATS = ["hack", "str", "def", "dex", "agi", "cha"] as const;
+export type Stat = (typeof STATS)[number];
+export const SERIES_KEYS = [
+  "t", "members", "respect", "respectRate", "wanted", "wantedPenalty", "money", "gangIncome", "gangExpenses",
+  "incomeRate", "rep", "territory", "power", "clashWinChanceMin", "warfare", "deaths",
+] as const;
+/** Columnar time series sampled every traceIntervalMs of game time (t is game ms). */
+export type Series = Record<(typeof SERIES_KEYS)[number], number[]>;
+/** Per-member ascension multipliers, aligned with Series.t (null before recruitment / after death). */
+export interface MemberSeries {
+  asc: Record<Stat, (number | null)[]>;
+  total: Record<Stat, (number | null)[]>;
+}
+function emptyStats(): Record<Stat, (number | null)[]> {
+  return { hack: [], str: [], def: [], dex: [], agi: [], cha: [] };
+}
+
 export type EndReason = "duration" | "until" | "script-exit" | "script-error";
 
 export interface RunResult {
@@ -87,6 +104,9 @@ export interface RunResult {
   apiCalls: Record<string, number>;
   notSimulated: Record<string, number>;
   logTail: string[];
+  isHackingGang: boolean;
+  series: Series;
+  members: Record<string, MemberSeries>;
 }
 
 interface Timer {
@@ -179,6 +199,8 @@ export class Simulation {
   private clashesLost = 0;
   private penaltyWeighted = 0;
   private territoryTickPhase = 0;
+  private series: Series = Object.fromEntries(SERIES_KEYS.map((k) => [k, []])) as unknown as Series;
+  private memberSeries: Record<string, MemberSeries> = {};
   private penaltyMax = 0;
   private timeAbove10 = 0;
   private lastSampleAt = 0;
@@ -476,7 +498,7 @@ export class Simulation {
     };
   }
 
-  private sample(): void {
+  private sample(force = false): void {
     const g = this.gang;
     const v = this.values();
     // getWantedPenalty() is the multiplier on gains (1 = no penalty). Report it the way the game's
@@ -518,7 +540,8 @@ export class Simulation {
     L.set("clashWinChanceMin", minWin);
     L.set("warfare", g.territoryWarfareEngaged ? 1 : 0);
 
-    if (this.traceStream && this.now >= this.nextTraceAt) {
+    if (this.now >= this.nextTraceAt || force) {
+      if (force && this.series.t.length && this.series.t[this.series.t.length - 1] === this.now) return;
       this.nextTraceAt = this.now + this.opts.traceIntervalMs;
       const row = {
         t: this.now,
@@ -538,8 +561,41 @@ export class Simulation {
         warfare: g.territoryWarfareEngaged ? 1 : 0,
         deaths: this.deaths.length,
       };
-      if (this.traceCsv) this.traceStream.write(Object.values(row).join(",") + "\n");
-      else this.traceStream.write(JSON.stringify(row) + "\n");
+      for (const k of SERIES_KEYS) this.series[k].push(row[k]);
+      this.recordMembers();
+      if (this.traceStream) {
+        if (this.traceCsv) this.traceStream.write(Object.values(row).join(",") + "\n");
+        else this.traceStream.write(JSON.stringify(row) + "\n");
+      }
+    }
+  }
+
+  /** Ascension multipliers per member at this sample, with and without equipment and augs. */
+  private recordMembers(): void {
+    const n = this.series.t.length; // index of the sample just pushed is n - 1
+    const F = G.GangFormulas;
+    for (const m of this.gang.members) {
+      let rec = this.memberSeries[m.name];
+      if (!rec) {
+        rec = { asc: emptyStats(), total: emptyStats() };
+        for (const st of STATS) {
+          rec.asc[st] = new Array(n - 1).fill(null);
+          rec.total[st] = new Array(n - 1).fill(null);
+        }
+        this.memberSeries[m.name] = rec;
+      }
+      for (const st of STATS) {
+        const asc = F.calculateAscensionMult(m[`${st}_asc_points`] as number);
+        rec.asc[st].push(asc);
+        rec.total[st].push(asc * (m[`${st}_mult`] as number));
+      }
+    }
+    // Pad members who died (or were renamed away) so every array stays aligned with series.t.
+    for (const rec of Object.values(this.memberSeries)) {
+      for (const st of STATS) {
+        while (rec.asc[st].length < n) rec.asc[st].push(null);
+        while (rec.total[st].length < n) rec.total[st].push(null);
+      }
     }
   }
 
@@ -637,7 +693,7 @@ export class Simulation {
       }
     }
 
-    this.sample();
+    this.sample(true);
     this.live.set("gameTimeMs", this.now);
     this.live.set("done", 1);
     this.stopScript();
@@ -697,6 +753,9 @@ export class Simulation {
       apiCalls: this.apiCalls,
       notSimulated: this.notSimulated,
       logTail: this.logLines.slice(-20),
+      isHackingGang: g.isHackingGang,
+      series: this.series,
+      members: this.memberSeries,
     };
   }
 }

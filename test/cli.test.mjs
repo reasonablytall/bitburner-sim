@@ -119,3 +119,20 @@ test("territory tick phase is seeded, can be pinned, and power grows from Territ
   assert.ok(r.final.power > 1, `power should grow, got ${r.final.power}`);
   assert.ok(r.final.wantedPenalty >= 0 && r.final.wantedPenalty < 1);
 });
+
+test("every run writes an HTML report with series, member multipliers and a hold histogram", () => {
+  const r = run(["gang", "run", path.join(root, "examples/basic-gang.js"), "--duration", "3h", "--seeds", "2"]);
+  assert.equal(r.code, 0, r.err);
+  const m = r.out.match(/Report: (file:\/\/\S+)/);
+  assert.ok(m, "report path printed");
+  const html = fs.readFileSync(new URL(m[1]), "utf8");
+  const data = JSON.parse(html.match(/<script id="report-data" type="application\/json">(.*?)<\/script>/s)[1]);
+  const g = data.groups[0];
+  assert.ok(g.bands.respect.p50.length > 100);
+  assert.ok(Object.keys(g.members).length >= 3);
+  const m1 = Object.values(g.members)[0];
+  assert.equal(m1.asc.str.length, g.t.length);
+  assert.ok(g.histogram.counts.reduce((a, b) => a + b, 0) > 1000);
+  assert.doesNotMatch(html, /<script src=/, "no external scripts");
+});
+

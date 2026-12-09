@@ -13,6 +13,43 @@ const c = {
   cyan: (s: string) => `\x1b[36m${s}\x1b[39m`,
 };
 
+const SPARK = "▁▂▃▄▅▆▇█";
+type HistKey = "respect" | "wantedPenalty" | "territory" | "power" | "gangIncomeRate";
+interface History {
+  t: number[];
+  v: Record<HistKey, number[]>;
+}
+
+/**
+ * Unicode sparkline over game time [0, now]: each character is a time bucket showing the last
+ * sample in it (carried forward through empty buckets), scaled between the min and max seen.
+ */
+export function sparkline(t: number[], v: number[], width: number, log = false): string {
+  if (t.length === 0) return "";
+  const end = t[t.length - 1] || 1;
+  const buckets: (number | null)[] = new Array(width).fill(null);
+  for (let i = 0; i < t.length; i++) {
+    const b = Math.min(width - 1, Math.floor((t[i] / end) * width));
+    buckets[b] = v[i];
+  }
+  let last: number | null = null;
+  const vals = buckets.map((x) => (x === null ? last : (last = x)));
+  const tf = (x: number) => (log ? Math.log10(Math.max(x, 1e-9)) : x);
+  const usable = (x: number | null): x is number => x !== null && Number.isFinite(x) && (!log || x > 0);
+  const present = vals.filter(usable).map(tf);
+  if (!present.length) return "";
+  const lo = Math.min(...present);
+  const hi = Math.max(...present);
+  return vals
+    .map((x) => {
+      if (x === null) return " ";
+      if (!usable(x)) return SPARK[0];
+      const f = hi > lo ? (tf(x) - lo) / (hi - lo) : 0;
+      return SPARK[Math.min(SPARK.length - 1, Math.round(f * (SPARK.length - 1)))];
+    })
+    .join("");
+}
+
 function bar(frac: number, width: number): string {
   const f = Math.max(0, Math.min(1, frac));
   const full = Math.floor(f * width);
@@ -25,6 +62,7 @@ export class LiveView {
   private readonly tty: boolean;
   private lastPct = new Map<number, number>();
   private out = process.stderr;
+  private history = new Map<number, History>();
 
   constructor(
     private states: JobState[],
@@ -67,7 +105,33 @@ export class LiveView {
     }
   }
 
+  private record(): void {
+    for (const s of this.states) {
+      if (s.status === "queued") continue;
+      const L = s.live.snapshot();
+      let h = this.history.get(s.job.id);
+      if (!h) {
+        h = { t: [], v: { respect: [], wantedPenalty: [], territory: [], power: [], gangIncomeRate: [] } };
+        this.history.set(s.job.id, h);
+      }
+      if (h.t.length && h.t[h.t.length - 1] >= L.gameTimeMs) continue;
+      h.t.push(L.gameTimeMs);
+      for (const k of Object.keys(h.v) as HistKey[]) h.v[k].push(L[k]);
+      // Keep memory bounded on long runs: thin out every other point past 4,000.
+      if (h.t.length > 4000) {
+        h.t = h.t.filter((_, i) => i % 2 === 0);
+        for (const k of Object.keys(h.v) as HistKey[]) h.v[k] = h.v[k].filter((_, i) => i % 2 === 0);
+      }
+    }
+  }
+
+  private spark(id: number, key: HistKey, width: number, log = false): string {
+    const h = this.history.get(id);
+    return h ? c.green(sparkline(h.t, h.v[key], width, log)) : "";
+  }
+
   private draw(): void {
+    this.record();
     if (this.tty) {
       const lines = this.states.length === 1 ? this.single(this.states[0]) : this.multi();
       this.clear();
@@ -103,16 +167,23 @@ export class LiveView {
     const wall = L.wallStartMs ? wallNow() - L.wallStartMs : 0;
     const frac = L.durationMs ? L.gameTimeMs / L.durationMs : 0;
     const speed = wall > 0 ? L.gameTimeMs / wall : 0;
-    const width = Math.max(20, Math.min(60, (process.stderr.columns ?? 80) - 12));
+    const width = Math.max(20, Math.min(60, (process.stderr.columns || 80) - 12));
     const status =
       s.status === "failed" ? c.red("failed") : s.status === "done" ? c.green("done") : s.status === "queued" ? "starting" : "";
+    const sw = Math.max(10, Math.min(40, (process.stderr.columns || 80) - 42));
+    const row = (label: string, value: string, key: HistKey, log = false) =>
+      `${c.dim(label.padEnd(15))}${value.padEnd(26)}${this.spark(s.job.id, key, sw, log)}`;
     return [
       c.bold(this.header),
       `${c.cyan(bar(frac, width))} ${formatPercent(frac)} ${status}`,
       `${c.dim("game time")} ${formatDuration(L.gameTimeMs)} / ${formatDuration(L.durationMs)}   ${c.dim("speed")} ${formatShort(Math.round(speed))}x   ${c.dim("wall")} ${formatDuration(wall)}`,
-      `${c.dim("members  ")} ${L.members} / ${L.maxMembers}   ${c.dim("respect")} ${formatShort(L.respect)} (+${formatShort(L.respectRate)}/s)   ${c.dim("wanted penalty")} -${formatPercent(L.wantedPenalty, 2)}`,
-      `${c.dim("territory")} ${formatPercent(L.territory)}   ${c.dim("power")} ${formatShort(L.power)}   ${c.dim("min clash win")} ${formatPercent(L.clashWinChanceMin)}   ${c.dim("warfare")} ${L.warfare ? c.yellow("on") : "off"}   ${c.dim("deaths")} ${L.deaths}`,
-      `${c.dim("money    ")} ${formatMoney(L.money)}   ${c.dim("gang income")} ${formatMoney(L.gangIncomeRate)}/s   ${c.dim("faction rep")} ${formatShort(L.rep)}`,
+      `${c.dim("members")} ${L.members} / ${L.maxMembers}   ${c.dim("deaths")} ${L.deaths}   ${c.dim("warfare")} ${L.warfare ? c.yellow("on") : "off"}   ${c.dim("min clash win")} ${formatPercent(L.clashWinChanceMin)}`,
+      row("respect", `${formatShort(L.respect)} (+${formatShort(L.respectRate)}/s)`, "respect", true),
+      row("wanted penalty", `-${formatPercent(L.wantedPenalty, 2)}`, "wantedPenalty"),
+      row("territory", formatPercent(L.territory), "territory"),
+      row("power", formatShort(L.power), "power", true),
+      row("gang income", `${formatMoney(L.gangIncomeRate)}/s`, "gangIncomeRate", true),
+      `${c.dim("money".padEnd(15))}${formatMoney(L.money)}   ${c.dim("faction rep")} ${formatShort(L.rep)}`,
       this.scriptLine(L, wall),
     ];
   }
@@ -131,7 +202,7 @@ export class LiveView {
         `${s.job.label.padEnd(18).slice(0, 18)} ${c.cyan(bar(frac, 20))} ${formatPercent(frac).padStart(6)} ` +
           `${c.dim("mem")} ${String(L.members).padStart(2)} ${c.dim("resp")} ${formatShort(L.respect).padStart(8)} ` +
           `${c.dim("terr")} ${formatPercent(L.territory).padStart(6)} ${c.dim("$")}${formatShort(L.money).padStart(8)} ` +
-          `${c.dim("busy")} ${formatDuration(L.holdTotalMs).padStart(6)} ${tag}`,
+          `${c.dim("busy")} ${formatDuration(L.holdTotalMs).padStart(6)} ${this.spark(s.job.id, "respect", 12, true)} ${tag}`,
       );
     }
     lines.push(c.dim(`${done}/${this.states.length} runs finished`));
