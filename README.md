@@ -207,6 +207,35 @@ bitburner-sim gang run dist/gang.js --scenario my-gang.json
 Inside the script, `Math.random`, `Date`, `performance.now`, `setTimeout` and `setInterval` all run
 on the simulation's clock and seed. `React` is a stub that renders nothing.
 
+### Determinism
+
+The same script, scenario and seed give the same game results on every run.
+`--jobs` doesn't matter either: each seed runs in its own worker. What the script sees:
+
+| Inside the script | Behaviour |
+| --- | --- |
+| `Math.random()` | Seeded from `--seed`, on a stream of its own. The game's rolls come from a separate stream, so drawing more or fewer numbers in the script doesn't shift the game's rolls |
+| `Date.now()`, `new Date()` | Game time, starting at 2026-01-01T00:00:00Z. `new Date(...)` with arguments is an ordinary date |
+| `performance.now()` | Game milliseconds since the run started |
+| `setTimeout`, `setInterval`, `ns.sleep`, `ns.asleep` | Fire at game times, in order. CPU time spent in the script never moves the clock: a busy loop sees `Date.now()` stand still |
+| `crypto`, `process`, `require`, `fetch`, `setImmediate` | Not defined. There is no real-time clock or randomness source to reach for |
+
+Things that can still make a script behave differently between runs:
+
+- **Formatting a date for display.** `toString()`, `toLocaleString()` and `Intl` use the machine's
+  time zone and locale. Use `toISOString()`, or the game-time numbers directly, for anything the
+  script makes decisions on.
+- **Garbage collection.** `WeakRef` and `FinalizationRegistry` callbacks depend on when the
+  collector runs, which isn't deterministic.
+- **Changing the script.** Any change to what the script does or when it does it can change the
+  game's outcome, as in the real game. The separate random stream only means the script's own
+  `Math.random()` use doesn't reshuffle the game's dice.
+- **The hang watchdog.** `--hang-timeout` is measured in real time, so a script that is slow on a
+  slow machine can be stopped on one machine and not another.
+
+The script thread stats (holds, PDF and CDF) are real CPU time and vary from run to run by design.
+Nothing else in the results depends on them.
+
 ## How it works
 
 - **Real game code.** `scripts/build-game.mjs` compiles the gang code (`src/Gang/*`,
@@ -219,9 +248,8 @@ on the simulation's clock and seed. `React` is a stub that renders nothing.
   next (a gang update, or a timer your script is waiting on), so a day of game time takes seconds.
   Your script's own CPU time doesn't advance game time; the thread stats above report it instead.
 - **Determinism.** Every `Math.random()` in the game code draws from a seeded generator, and your
-  script gets a separate seeded stream. Because the streams are separate, a script change that uses
-  extra random numbers doesn't change the game's rolls. Two scripts compared on the same seed face
-  the same NPC gangs.
+  script gets a separate seeded stream. Two scripts compared on the same seed face the same NPC
+  gangs. See [Determinism](#determinism) for what the script sees.
 - **Isolation.** Each run happens in its own worker thread, with the script inside a `node:vm`
   context. Runs share a buffer of live stats with the CLI, which draws progress from it and
   watches for scripts that hang.
