@@ -11,9 +11,17 @@ export interface HoldStats {
   maxAtGameMs: number;
   over200ms: number;
   shareOfWall: number;
-  /** Log-spaced histogram of hold durations: counts[i] holds fall in [edgesMs[i], edgesMs[i+1]). */
-  histogram: { edgesMs: number[]; counts: number[] };
+  /** Hold durations at 1µs resolution: counts[i] holds took [i, i+1) µs; holds of HOLD_CAP_US or more are listed in overUs. */
+  histogram: HoldHistogram;
 }
+
+export interface HoldHistogram {
+  counts: number[];
+  overUs: number[];
+}
+
+/** Holds at or above this go in HoldHistogram.overUs instead of a 1µs bin. */
+export const HOLD_CAP_US = 20_000;
 
 export class HoldTracker {
   private samples: number[] = [];
@@ -71,24 +79,18 @@ export function newMilestones(): Milestones {
   };
 }
 
-/** Log-spaced bins for the hold-time PDF in the report. */
-export const HOLD_BINS_PER_DECADE = 40;
-
-/** HOLD_BINS_PER_DECADE bins per decade from 1µs up to past the longest hold. */
-function histogram(sorted: Float64Array): { edgesMs: number[]; counts: number[] } {
-  const B = HOLD_BINS_PER_DECADE;
-  const max = sorted.length ? sorted[sorted.length - 1] : 1;
-  const edges: number[] = [];
-  for (let k = 0; ; k++) {
-    const e = 10 ** (-3 + k / B);
-    edges.push(e);
-    if (e > max) break;
-  }
-  const counts = new Array(edges.length - 1).fill(0);
-  for (const v of sorted) {
-    let i = Math.floor((Math.log10(Math.max(v, 1e-3)) + 3) * B);
-    i = Math.min(Math.max(i, 0), counts.length - 1);
+function histogram(sorted: Float64Array): HoldHistogram {
+  const counts: number[] = [];
+  const overUs: number[] = [];
+  for (const ms of sorted) {
+    const us = ms * 1000;
+    if (us >= HOLD_CAP_US) {
+      overUs.push(Math.round(us));
+      continue;
+    }
+    const i = Math.floor(us);
+    while (counts.length <= i) counts.push(0);
     counts[i]++;
   }
-  return { edgesMs: edges, counts };
+  return { counts, overUs };
 }

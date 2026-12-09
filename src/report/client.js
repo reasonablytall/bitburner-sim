@@ -410,53 +410,66 @@
   }
 
   // ---- hold-time PDF / CDF -----------------------------------------------------------------
-  // PDF: probability density of log10(hold time), i.e. each bin's share of holds divided by its
-  // width in decades, so the curve doesn't depend on the bin count and its area is 1.
-  // CDF: share of holds at or below each bin's upper edge.
-  // Charts made by one holdCharts() call share a hover guideline; only the hovered one shows a readout.
-  function holdCharts(parent, groups) {
-    // groups: [{label,color,edgesMs,counts}], all on the same log grid (edges may differ in length)
-    const edges = groups.reduce((a, g) => (g.edgesMs.length > a.length ? g.edgesMs : a), []);
-    const L = edges.map((e) => Math.log10(e));
-    const binDec = edges.length > 1 ? L[1] - L[0] : 1;
-    let first = Infinity, last = -1;
-    for (const g of groups) g.counts.forEach((n, i) => { if (n) { first = Math.min(first, i); last = Math.max(last, i); } });
-    if (last < 0) { first = 0; last = 0; }
-    first = Math.max(0, first - 1);
-    last = Math.min(edges.length - 2, last + 1);
-    const totals = groups.map((g) => g.counts.reduce((a, b) => a + b, 0) || 1);
-    const nBins = edges.length - 1;
-    const dens = groups.map((g, gi) => Array.from({ length: nBins }, (_, i) => (g.counts[i] || 0) / totals[gi] / binDec));
-    const cum = groups.map((g, gi) => { let c = 0; return Array.from({ length: nBins }, (_, i) => (c += g.counts[i] || 0)); });
-    const lo = L[first], hi = L[last + 1];
-    const decades = hi - lo;
-    const mant = decades > 4 ? [1] : decades > 2 ? [1, 3] : [1, 2, 5];
+  // Holds arrive as 1µs counts. Both charts use a linear time axis up to the largest p99.9 of the
+  // runs shown, rounded to a nice bin width (about 100 bins); longer holds are counted as overflow.
+  // PDF: share of holds in each bin. CDF: share of holds at or below each time.
+  // The two charts share a hover guideline; only the hovered one shows a readout.
+  /** Smallest 1-2-5 step at or above raw. */
+  function ceilStep(raw) {
+    const p = 10 ** Math.floor(Math.log10(raw));
+    for (const m of [1, 2, 5, 10]) if (m * p >= raw) return m * p;
+    return 10 * p;
+  }
+  function fmtUs(us) {
+    if (us < 1000) return parseFloat(us.toFixed(us < 10 ? 1 : 0)) + "µs";
+    return parseFloat((us / 1000).toFixed(us < 10000 ? 2 : 1)) + "ms";
+  }
+  function holdCharts(parent, groups, noteEl) {
+    // groups: [{label,color,counts,overUs}]
+    const totals = groups.map((g) => g.counts.reduce((a, b) => a + b, 0) + g.overUs.length || 1);
+    // p99.9 of each run, in µs
+    const q = groups.map((g, gi) => {
+      const want = 0.999 * totals[gi];
+      let c = 0;
+      for (let i = 0; i < g.counts.length; i++) { c += g.counts[i]; if (c >= want) return i + 1; }
+      return Math.max(g.counts.length, ...g.overUs);
+    });
+    const top = Math.max(1, ...q);
+    const w = ceilStep(top / 150);
+    const nBins = Math.max(1, Math.ceil(top / w));
+    const upper = nBins * w;
+    const bins = groups.map((g) => {
+      const b = new Array(nBins).fill(0);
+      let over = g.overUs.length;
+      g.counts.forEach((n, us) => { if (!n) return; const i = Math.floor(us / w); if (i < nBins) b[i] += n; else over += n; });
+      return { b, over };
+    });
+    const share = bins.map((x, gi) => x.b.map((n) => n / totals[gi]));
+    const cum = bins.map((x, gi) => { let c = 0; return x.b.map((n) => (c += n) / totals[gi]); });
     const xt = [];
-    for (let k = Math.floor(lo); k <= Math.ceil(hi); k++) for (const m of mant) {
-      const lg = k + Math.log10(m);
-      if (lg >= lo - 1e-9 && lg <= hi + 1e-9) xt.push(lg);
-    }
+    const xs = niceStep(upper, 6);
+    for (let v = 0; v <= upper + 1e-9; v += xs) xt.push(v);
+    const overTxt = groups
+      .map((g, gi) => bins[gi].over ? `${groups.length > 1 ? g.label + ": " : ""}${bins[gi].over.toLocaleString()} holds (${((bins[gi].over / totals[gi]) * 100).toFixed(2)}%) longer than ${fmtUs(upper)} not shown, longest ${fmtUs(Math.max(g.counts.length, ...g.overUs))}` : "")
+      .filter(Boolean);
+    if (noteEl) noteEl.innerHTML += ` Bins are ${fmtUs(w)} wide, up to ${fmtUs(upper)} (the p99.9 hold).` + (overTxt.length ? " " + overTxt.join("; ") + "." : "");
     const peers = [];
     const kinds = [
       {
         title: "Script hold time PDF",
-        maxY: Math.max(1e-9, ...dens.flat()) * 1.05,
-        yFmt: short,
-        // one point per bin, at its centre
-        pts: (gi) => { const o = []; for (let i = first; i <= last; i++) o.push([(L[i] + L[i + 1]) / 2, dens[gi][i]]); return o; },
-        at: (gi, i) => [(L[i] + L[i + 1]) / 2, dens[gi][i]],
-        head: (i) => `${fmt.ms(edges[i])} – ${fmt.ms(edges[i + 1])}`,
-        row: (g, gi, i) => `${(g.counts[i] || 0).toLocaleString()} holds <span class="dim">(${(((g.counts[i] || 0) / totals[gi]) * 100).toFixed(2)}% · density ${short(dens[gi][i])})</span>`,
+        maxY: Math.max(1e-9, ...share.flat()) * 1.05,
+        pts: (gi) => share[gi].map((v, i) => [(i + 0.5) * w, v]),
+        at: (gi, i) => [(i + 0.5) * w, share[gi][i]],
+        head: (i) => `${fmtUs(i * w)} – ${fmtUs((i + 1) * w)}`,
+        row: (gi, i) => `${(share[gi][i] * 100).toFixed(2)}% <span class="dim">(${bins[gi].b[i].toLocaleString()} holds)</span>`,
       },
       {
         title: "Script hold time CDF",
         maxY: 1,
-        yFmt: fmt.pct,
-        // one point per bin, at its upper edge, starting from 0 at the left edge
-        pts: (gi) => { const o = [[L[first], first ? cum[gi][first - 1] / totals[gi] : 0]]; for (let i = first; i <= last; i++) o.push([L[i + 1], cum[gi][i] / totals[gi]]); return o; },
-        at: (gi, i) => [L[i + 1], cum[gi][i] / totals[gi]],
-        head: (i) => `≤ ${fmt.ms(edges[i + 1])}`,
-        row: (g, gi, i) => `${((cum[gi][i] / totals[gi]) * 100).toFixed(2)}% <span class="dim">(${cum[gi][i].toLocaleString()} holds)</span>`,
+        pts: (gi) => [[0, 0], ...cum[gi].map((v, i) => [(i + 1) * w, v])],
+        at: (gi, i) => [(i + 1) * w, cum[gi][i]],
+        head: (i) => `≤ ${fmtUs((i + 1) * w)}`,
+        row: (gi, i) => `${(cum[gi][i] * 100).toFixed(2)}% <span class="dim">(${Math.round(cum[gi][i] * totals[gi]).toLocaleString()} holds)</span>`,
       },
     ];
     for (const k of kinds) {
@@ -474,24 +487,24 @@
       const d = P.dpr;
       const Y = makeY(0, k.maxY, false);
       const x0 = PAD.l * d, x1 = (cssW - PAD.r) * d - 1, y0 = (PAD.t + 8) * d, y1 = (cssH - PAD.b) * d - 1;
-      const X = (lg) => x0 + ((lg - lo) / (hi - lo)) * (x1 - x0);
+      const X = (us) => x0 + (us / upper) * (x1 - x0);
       const Yp = (v) => y1 - Y.f(v) * (y1 - y0);
       function draw(hiBin) {
         P.clear(rgb(T.backgroundprimary));
         for (const v of Y.ticks) P.hline(x0, x1, Yp(v), pack(rgb(T.well)));
-        for (const lg of xt) P.vline(X(lg), y0, y1, pack(rgb(T.well)));
+        for (const v of xt) P.vline(Math.round(X(v)), y0, y1, pack(rgb(T.well)));
         if (hiBin >= 0) P.vline(Math.round(X(k.at(0, hiBin)[0])), y0, y1, pack(rgb(T.secondary)));
         groups.forEach((g, gi) => {
           const c = pack(rgb(g.color));
           let prev = null;
-          for (const [lg, v] of k.pts(gi)) {
-            const pt = [Math.round(X(lg)), Math.round(Yp(v))];
+          for (const [us, v] of k.pts(gi)) {
+            const pt = [Math.round(X(us)), Math.round(Yp(v))];
             if (prev) P.line(prev[0], prev[1], pt[0], pt[1], c);
             prev = pt;
           }
           if (hiBin >= 0) {
-            const [lg, v] = k.at(gi, hiBin);
-            const x = Math.round(X(lg)), y = Math.round(Yp(v));
+            const [us, v] = k.at(gi, hiBin);
+            const x = Math.round(X(us)), y = Math.round(Yp(v));
             P.rect(x - 2 * d, y - 2 * d, x + 2 * d, y + 2 * d, c);
           }
         });
@@ -501,8 +514,8 @@
       }
       draw(-1);
       let html = "";
-      for (const v of Y.ticks) html += `<span class="yl" style="top:${Yp(v) / d - 7}px;width:${PAD.l - 6}px">${k.yFmt(v)}</span>`;
-      for (const lg of xt) html += `<span class="xl" style="left:${X(lg) / d - 30}px;top:${cssH - PAD.b + 3}px">${fmt.ms(10 ** lg)}</span>`;
+      for (const v of Y.ticks) html += `<span class="yl" style="top:${Yp(v) / d - 7}px;width:${PAD.l - 6}px">${fmt.pct(v)}</span>`;
+      for (const v of xt) html += `<span class="xl" style="left:${X(v) / d - 30}px;top:${cssH - PAD.b + 3}px">${fmtUs(v)}</span>`;
       box.querySelector(".labels").innerHTML = html;
       if (groups.length > 1) {
         const lg = document.createElement("div");
@@ -517,15 +530,14 @@
         const r = canvas.getBoundingClientRect();
         const mx = (ev.clientX - r.left) * d;
         if (mx < x0 || mx > x1) return hide();
-        const lg = lo + ((mx - x0) / (x1 - x0)) * (hi - lo);
-        const i = Math.min(last, Math.max(first, Math.floor((lg - L[0]) / binDec)));
+        const i = Math.min(nBins - 1, Math.max(0, Math.floor(((mx - x0) / (x1 - x0)) * nBins)));
         for (const p of peers) { p.draw(i); if (p !== me) p.readout.style.display = "none"; }
         readout.innerHTML =
           `<div class="dim">${k.head(i)}</div>` +
-          groups.map((g, gi) => `<div><i style="background:${g.color}"></i>${groups.length > 1 ? g.label + ": " : ""}${k.row(g, gi, i)}</div>`).join("");
+          groups.map((g, gi) => `<div><i style="background:${g.color}"></i>${groups.length > 1 ? g.label + ": " : ""}${k.row(gi, i)}</div>`).join("");
         readout.style.display = "block";
         const left = X(k.at(0, i)[0]) / d + 10;
-        readout.style.left = (left + 300 > cssW ? Math.max(0, left - 320) : left) + "px";
+        readout.style.left = (left + 260 > cssW ? Math.max(0, left - 280) : left) + "px";
       });
       canvas.addEventListener("mouseleave", hide);
     }
@@ -626,8 +638,8 @@
       }
     }
 
-    const gh = section("Script thread holds", "How long the script held the thread each time it was woken, including ns calls. PDF is the probability density per decade of hold time (area 1); CDF is the share of holds at or below each time.", "two");
-    holdCharts(gh, groups.map((g) => ({ label: g.label, color: g.color, edgesMs: g.histogram.edgesMs, counts: g.histogram.counts })));
+    const gh = section("Script thread holds", "How long the script held the thread each time it was woken, including ns calls, timed to the microsecond. PDF is the share of holds in each bin; CDF is the share at or below each time.", "two");
+    holdCharts(gh, groups.map((g) => ({ label: g.label, color: g.color, counts: g.histogram.counts, overUs: g.histogram.overUs })), gh.parentElement.querySelector(".note"));
   }
 
   render();

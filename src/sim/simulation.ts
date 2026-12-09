@@ -408,13 +408,14 @@ export class Simulation {
   /** Let the script run until it is waiting on the clock again, timing how long it held the thread. */
   private async hold(fn?: () => void): Promise<void> {
     const start = wallNow();
+    const startNs = process.hrtime.bigint();
     this.live.set("holdStartWall", start);
     this.live.set("inScript", 1);
     try {
       fn?.();
     } finally {
       await drain();
-      const ms = wallNow() - start;
+      const ms = Number(process.hrtime.bigint() - startNs) / 1e6;
       this.live.set("inScript", 0);
       this.holds.add(ms, this.now);
       this.live.set("holds", this.holds.count);

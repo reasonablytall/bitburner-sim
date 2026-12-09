@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { RunResult, Series } from "../sim/simulation.js";
 import { SERIES_KEYS } from "../sim/simulation.js";
+import type { HoldHistogram } from "../sim/metrics.js";
 import clientJs from "./client.js?text";
 
 /** Bitburner's default theme (src/Themes/data/default). */
@@ -96,12 +97,15 @@ function bands(results: RunResult[]): { t: number[]; bands: Record<string, Band>
   return { t, bands: out };
 }
 
-function mergedHistogram(results: RunResult[]): { edgesMs: number[]; counts: number[] } {
-  let edges: number[] = [];
-  for (const r of results) if (r.scriptThread.histogram.edgesMs.length > edges.length) edges = r.scriptThread.histogram.edgesMs;
-  const counts = new Array(Math.max(0, edges.length - 1)).fill(0);
-  for (const r of results) r.scriptThread.histogram.counts.forEach((n, i) => (counts[i] += n));
-  return { edgesMs: edges, counts };
+function mergedHistogram(results: RunResult[]): HoldHistogram {
+  const counts: number[] = [];
+  const overUs: number[] = [];
+  for (const r of results) {
+    const h = r.scriptThread.histogram;
+    h.counts.forEach((n, i) => (counts[i] = (counts[i] ?? 0) + n));
+    overUs.push(...h.overUs);
+  }
+  return { counts: Array.from(counts, (n) => n ?? 0), overUs };
 }
 
 function esc(s: string): string {
