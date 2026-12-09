@@ -163,8 +163,8 @@ export function buildReport(opts: { title: string; summaryText: string; groups: 
   .tasks { padding: 4px 4px 2px; }
   .trow { display: grid; grid-template-columns: 170px minmax(0, 1fr) 120px; gap: 8px; align-items: center; margin: 3px 0; font-size: 12px; }
   .tname { color: ${THEME.secondarylight}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tbar { height: 10px; background: ${THEME.well}; }
-  .tbar b { display: block; height: 10px; }
+  .tbar { height: 10px; }
+  .tbar b { display: block; height: 10px; box-sizing: border-box; border: 1px solid; min-width: 2px; }
   .tval { color: ${THEME.primary}; text-align: right; white-space: nowrap; }
   .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 4px 0; font-size: 11px; color: ${THEME.secondarylight}; }
 </style>

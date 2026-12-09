@@ -58,6 +58,8 @@ export interface MemberSeries {
   level: Record<Stat, (number | null)[]>;
   /** Index into TaskUsage.names of the task the member spent most of each sample interval on. */
   task: (number | null)[];
+  /** Bitmask (bit k = TaskUsage.names[k]) of other tasks the member also did during each interval. */
+  other: number[];
 }
 /** What members were doing, measured at every gang update (the task in effect when gains are counted). */
 export interface TaskUsage {
@@ -611,7 +613,13 @@ export class Simulation {
     for (const m of this.gang.members) {
       let rec = this.memberSeries[m.name];
       if (!rec) {
-        rec = { asc: emptyStats(), total: emptyStats(), level: emptyStats(), task: new Array(n - 1).fill(null) };
+        rec = {
+          asc: emptyStats(),
+          total: emptyStats(),
+          level: emptyStats(),
+          task: new Array(n - 1).fill(null),
+          other: new Array(n - 1).fill(0),
+        };
         for (const st of STATS) {
           rec.asc[st] = new Array(n - 1).fill(null);
           rec.total[st] = new Array(n - 1).fill(null);
@@ -637,14 +645,19 @@ export class Simulation {
       const rec = this.memberSeries[name];
       if (!rec) continue;
       while (rec.task.length < n - 1) rec.task.push(null);
+      while (rec.other.length < n - 1) rec.other.push(0);
       let best: number | null = null;
       for (const [k, ms] of acc) if (best === null || ms > acc.get(best)!) best = k;
       rec.task[n - 1] = best;
+      let mask = 0;
+      for (const k of acc.keys()) if (k !== best && k < 31) mask |= 1 << k;
+      rec.other[n - 1] = mask;
     }
     this.bucketMemberTask.clear();
     // Pad members who died (or were renamed away) so every array stays aligned with series.t.
     for (const rec of Object.values(this.memberSeries)) {
       while (rec.task.length < n) rec.task.push(null);
+      while (rec.other.length < n) rec.other.push(0);
       for (const st of STATS) {
         while (rec.asc[st].length < n) rec.asc[st].push(null);
         while (rec.total[st].length < n) rec.total[st].push(null);

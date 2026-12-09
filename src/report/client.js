@@ -297,56 +297,17 @@
     box.appendChild(lg);
   }
 
-  /** Stacked area of how many members are on each task, drawn as solid 1px columns. */
-  function taskStack(parent, g) {
+  /** How many members are on each task: one 1px line per task (averaged over each sample interval). */
+  function taskLines(parent, g) {
     const tk = g.tasks;
-    const ts = g.t;
-    const F = frame(parent, "Members per task", 200);
-    const { P, cssW, cssH } = F;
-    const d = P.dpr;
-    const tMax = ts.length ? ts[ts.length - 1] : 1;
-    let maxM = 1;
-    for (let i = 0; i < ts.length; i++) {
-      let sum = 0;
-      for (const arr of tk.members) sum += arr[i] || 0;
-      maxM = Math.max(maxM, sum);
-    }
-    const Y = makeY(0, Math.max(12, Math.ceil(maxM)), false);
-    const x0 = PAD.l * d, x1 = (cssW - PAD.r) * d - 1, y0 = PAD.t * d, y1 = (cssH - PAD.b) * d - 1;
-    const X = (t) => x0 + (tMax > 0 ? t / tMax : 0) * (x1 - x0);
-    const Yp = (v) => y1 - Y.f(v) * (y1 - y0);
-    const cols = tk.names.map((n, k) => pack(rgb(g.taskColors[k])));
-    P.clear(rgb(T.backgroundprimary));
-    for (const v of Y.ticks) P.hline(x0, x1, Yp(v), pack(rgb(T.well)));
-    for (let i = 1; i < ts.length; i++) {
-      const xa = Math.round(X(ts[i - 1])) + 1, xb = Math.round(X(ts[i]));
-      let acc = 0;
-      for (let k = 0; k < tk.names.length; k++) {
-        const v = tk.members[k][i] || 0;
-        if (v <= 0) continue;
-        const ya = Math.round(Yp(acc)), yb = Math.round(Yp(acc + v));
-        acc += v;
-        if (ya - yb < 1) continue;
-        for (let x = xa; x <= xb; x++) P.vline(x, yb + 1, ya, cols[k]);
-      }
-    }
-    P.hline(x0, x1, y1, pack(rgb(T.secondarydark)));
-    P.vline(x0, y0, y1, pack(rgb(T.secondarydark)));
-    P.flush();
-    const base = new Uint32Array(P.buf);
-    let html = "";
-    for (const v of Y.ticks) html += `<span class="yl" style="top:${Yp(v) / d - 7}px;width:${PAD.l - 6}px">${fmt.int(v)}</span>`;
-    for (const t of timeTicks(tMax, 8)) html += `<span class="xl" style="left:${X(t) / d - 30}px;top:${cssH - PAD.b + 3}px">${dur(t)}</span>`;
-    F.labels.innerHTML = html;
-    const used = tk.totalMs.map((x) => x > 0);
-    taskLegend(F.box, tk.names, g.taskColors, used);
-    attachHover({ canvas: F.canvas, P, base, ts, tMax, X, y0, y1, readout: F.readout, cssW,
-      body: (i) => tk.names
-        .map((n, k) => [n, k, tk.members[k][i] || 0])
-        .filter(([, , v]) => v > 0.005)
-        .sort((a, b) => b[2] - a[2])
-        .map(([n, k, v]) => `<div><i style="background:${g.taskColors[k]}"></i>${n}: ${v.toFixed(1)}</div>`)
-        .join("") || `<div class="dim">no members</div>`,
+    const used = tk.names.map((n, k) => [n, k]).filter(([, k]) => tk.totalMs[k] > 0);
+    chart(parent, {
+      title: "Members per task",
+      t: g.t,
+      yFmt: (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1)),
+      yMin: 0,
+      yMax: 12,
+      lines: used.map(([n, k]) => ({ label: n, color: g.taskColors[k], values: tk.members[k] })),
     });
   }
 
@@ -360,7 +321,7 @@
       .filter(([, , ms]) => ms > 0)
       .sort((a, b) => b[2] - a[2])
       .map(([n, k, ms]) =>
-        `<div class="trow"><span class="tname">${n}</span><span class="tbar"><b style="width:${(ms / max) * 100}%;background:${g.taskColors[k]}"></b></span>` +
+        `<div class="trow"><span class="tname">${n}</span><span class="tbar"><b style="width:${(ms / max) * 100}%;border-color:${g.taskColors[k]}"></b></span>` +
         `<span class="tval">${(ms / 3600000).toFixed(1)}h · ${((ms / total) * 100).toFixed(1)}%</span></div>`)
       .join("");
     const box = document.createElement("div");
@@ -382,15 +343,35 @@
     const x0 = PAD.l * d, x1 = (cssW - PAD.r) * d - 1, y0 = PAD.t * d, y1 = (cssH - PAD.b) * d - 1;
     const X = (t) => x0 + (tMax > 0 ? t / tMax : 0) * (x1 - x0);
     const cols = g.tasks.names.map((n, k) => pack(rgb(g.taskColors[k])));
+    const grid = pack(rgb(T.well));
     P.clear(rgb(T.backgroundprimary));
+    for (const t of timeTicks(tMax, 8)) P.vline(Math.round(X(t)), y0, y1, grid);
+    const tick = 3 * d; // half-height of a switch tick
     names.forEach((n, r) => {
-      const ya = y0 + r * rowH * d + d, yb = y0 + (r + 1) * rowH * d - d;
+      const yc = Math.round(y0 + (r + 0.5) * rowH * d);
       const task = g.members[n].task;
+      const other = g.members[n].other || [];
+      let prev = null;
       for (let i = 1; i < ts.length; i++) {
         const k = task[i];
-        if (k === null || k === undefined) continue;
-        const xa = Math.round(X(ts[i - 1])) + 1, xb = Math.round(X(ts[i]));
-        P.rect(xa, ya, Math.max(xa, xb), yb, cols[k]);
+        if (k === null || k === undefined) { prev = null; continue; }
+        const xa = Math.round(X(ts[i - 1])) + 1, xb = Math.max(xa, Math.round(X(ts[i])));
+        P.hline(xa, xb, yc, cols[k]);
+        // A tick where the main task changes, in the new task's colour.
+        if (prev !== null && prev !== k) P.vline(xa, yc - tick, yc + tick, cols[k]);
+        // Brief tasks inside the interval: a shorter tick per task, stacked above and below the line.
+        const mask = other[i] || 0;
+        if (mask) {
+          let j = 0;
+          for (let b = 0; b < 31; b++) {
+            if (!(mask & (1 << b)) || !cols[b]) continue;
+            const x = Math.min(xb, xa + j);
+            P.vline(x, yc - tick + 1, yc - 1, cols[b]);
+            P.vline(x, yc + 1, yc + tick - 1, cols[b]);
+            j += 2;
+          }
+        }
+        prev = k;
       }
     });
     P.hline(x0, x1, y1, pack(rgb(T.secondarydark)));
@@ -405,51 +386,86 @@
       body: (i) => names
         .map((n) => [n, g.members[n].task[i]])
         .filter(([, k]) => k !== null && k !== undefined)
-        .map(([n, k]) => `<div><i style="background:${g.taskColors[k]}"></i>${n}: ${g.tasks.names[k]}</div>`)
+        .map(([n, k]) => {
+          const mask = (g.members[n].other || [])[i] || 0;
+          const extra = g.tasks.names.filter((_, b) => mask & (1 << b));
+          return `<div><i style="background:${g.taskColors[k]}"></i>${n}: ${g.tasks.names[k]}${extra.length ? ` <span class="dim">+ ${extra.join(", ")}</span>` : ""}</div>`;
+        })
         .join("") || `<div class="dim">no members</div>`,
     });
   }
 
   // ---- histogram --------------------------------------------------------------------------
+  /** Outlined 1px bars on log-spaced bins, a count over each bar, and a per-bin hover readout. */
   function histogram(parent, title, groups) {
     // groups: [{label,color,edgesMs,counts}]
     const box = document.createElement("div");
-    box.className = "chart";
-    box.innerHTML = `<div class="chart-title">${title}</div><div class="plot"><canvas></canvas><div class="labels"></div></div>`;
+    box.className = "chart wide";
+    box.innerHTML = `<div class="chart-title">${title}</div><div class="plot"><canvas></canvas><div class="labels"></div><div class="readout"></div></div>`;
     parent.appendChild(box);
     const plot = box.querySelector(".plot");
+    const canvas = box.querySelector("canvas");
+    const readout = box.querySelector(".readout");
     const cssW = Math.max(240, Math.floor(plot.clientWidth));
-    const cssH = 180;
+    const cssH = 200;
     plot.style.height = cssH + "px";
-    const P = new Pix(box.querySelector("canvas"), cssW, cssH);
+    const P = new Pix(canvas, cssW, cssH);
     const d = P.dpr;
-    const nBins = Math.max(...groups.map((g) => g.counts.length));
+    // Trim empty bins at both ends.
     const edges = groups.reduce((a, g) => (g.edgesMs.length > a.length ? g.edgesMs : a), []);
+    let first = Infinity, last = -1;
+    for (const g of groups) g.counts.forEach((n, i) => { if (n) { first = Math.min(first, i); last = Math.max(last, i); } });
+    if (last < 0) { first = 0; last = 0; }
+    first = Math.max(0, first - 1);
+    last = Math.min(edges.length - 2, last + 1);
+    const nBins = last - first + 1;
+    const totals = groups.map((g) => g.counts.reduce((a, b) => a + b, 0) || 1);
     const maxC = Math.max(1, ...groups.flatMap((g) => g.counts));
-    const Y = makeY(0, maxC, false);
-    const x0 = PAD.l * d, x1 = (cssW - PAD.r) * d - 1, y0 = PAD.t * d, y1 = (cssH - PAD.b) * d - 1;
+    const Y = makeY(0, maxC * 1.12, false); // headroom for the count labels
+    const x0 = PAD.l * d, x1 = (cssW - PAD.r) * d - 1, y0 = (PAD.t + 8) * d, y1 = (cssH - PAD.b) * d - 1;
     const binW = (x1 - x0) / nBins;
     const Yp = (v) => y1 - Y.f(v) * (y1 - y0);
-    P.clear(rgb(T.backgroundprimary));
-    for (const v of Y.ticks) P.hline(x0, x1, Yp(v), pack(rgb(T.well)));
-    groups.forEach((g, gi) => {
-      const c = pack(rgb(g.color));
-      const sub = binW / groups.length;
-      g.counts.forEach((n, i) => {
-        if (!n) return;
-        const xa = Math.round(x0 + i * binW + gi * sub + 1);
-        const xb = Math.round(x0 + i * binW + (gi + 1) * sub - 1);
-        P.rect(xa, Yp(n), Math.max(xa, xb), y1, c);
+    const sub = binW / groups.length;
+    const barX = (i, gi) => [Math.round(x0 + (i - first) * binW + gi * sub + 2 * d), Math.round(x0 + (i - first) * binW + (gi + 1) * sub - 2 * d)];
+    function draw(hi) {
+      P.clear(rgb(T.backgroundprimary));
+      for (const v of Y.ticks) P.hline(x0, x1, Yp(v), pack(rgb(T.well)));
+      groups.forEach((g, gi) => {
+        const c = pack(rgb(g.color)), w = pack(rgb(T.combat));
+        for (let i = first; i <= last; i++) {
+          const n = g.counts[i] || 0;
+          if (!n) continue;
+          const [xa, xb] = barX(i, gi);
+          const col = i === hi ? w : c;
+          const yt = Math.round(Yp(n));
+          P.hline(xa, Math.max(xa, xb), yt, col);
+          P.vline(xa, yt, y1, col);
+          P.vline(Math.max(xa, xb), yt, y1, col);
+        }
       });
-    });
-    P.hline(x0, x1, y1, pack(rgb(T.secondarydark)));
-    P.vline(x0, y0, y1, pack(rgb(T.secondarydark)));
-    P.flush();
+      P.hline(x0, x1, y1, pack(rgb(T.secondarydark)));
+      P.vline(x0, y0, y1, pack(rgb(T.secondarydark)));
+      P.flush();
+    }
+    draw(-1);
     let html = "";
     for (const v of Y.ticks) html += `<span class="yl" style="top:${Yp(v) / d - 7}px;width:${PAD.l - 6}px">${short(v)}</span>`;
-    for (let i = 0; i < edges.length; i += 4) {
-      html += `<span class="xl" style="left:${(x0 + i * binW) / d - 30}px;top:${cssH - PAD.b + 3}px">${fmt.ms(edges[i])}</span>`;
+    const labelEvery = Math.max(1, Math.ceil(64 / (binW / d)));
+    for (let i = first; i <= last + 1; i += labelEvery) {
+      html += `<span class="xl" style="left:${(x0 + (i - first) * binW) / d - 30}px;top:${cssH - PAD.b + 3}px">${fmt.ms(edges[i])}</span>`;
     }
+    // Count over each bar, when the bar is wide enough to hold it.
+    groups.forEach((g, gi) => {
+      for (let i = first; i <= last; i++) {
+        const n = g.counts[i] || 0;
+        if (!n) continue;
+        const [xa, xb] = barX(i, gi);
+        const wCss = (xb - xa) / d;
+        const text = short(n);
+        if (wCss < text.length * 6.6) continue;
+        html += `<span class="xl" style="left:${(xa + xb) / 2 / d - 30}px;top:${Yp(n) / d - 15}px;color:${g.color}">${text}</span>`;
+      }
+    });
     box.querySelector(".labels").innerHTML = html;
     if (groups.length > 1) {
       const lg = document.createElement("div");
@@ -457,12 +473,28 @@
       lg.innerHTML = groups.map((g) => `<span><i style="background:${g.color}"></i>${g.label}</span>`).join("");
       box.appendChild(lg);
     }
+    canvas.addEventListener("mousemove", (ev) => {
+      const r = canvas.getBoundingClientRect();
+      const mx = (ev.clientX - r.left) * d;
+      const i = first + Math.floor((mx - x0) / binW);
+      if (mx < x0 || i < first || i > last) { draw(-1); readout.style.display = "none"; return; }
+      draw(i);
+      readout.innerHTML =
+        `<div class="dim">${fmt.ms(edges[i])} – ${fmt.ms(edges[i + 1])}</div>` +
+        groups.map((g, gi) => `<div><i style="background:${g.color}"></i>${groups.length > 1 ? g.label + ": " : ""}${(g.counts[i] || 0).toLocaleString()} holds <span class="dim">(${(((g.counts[i] || 0) / totals[gi]) * 100).toFixed(1)}%)</span></div>`).join("");
+      readout.style.display = "block";
+      const left = (x0 + (i - first + 1) * binW) / d + 6;
+      readout.style.left = (left + 200 > cssW ? left - binW / d - 220 : left) + "px";
+    });
+    canvas.addEventListener("mouseleave", () => { draw(-1); readout.style.display = "none"; });
   }
 
   // ---- page ---------------------------------------------------------------------------------
   const SERIES_CHARTS = [
-    { key: "respect", title: "Respect", log: true },
+    // Wanted level and its penalty lead the grid so they sit side by side at any width.
+    { key: "wanted", title: "Wanted level", log: true },
     { key: "wantedPenalty", title: "Wanted level penalty", yFmt: fmt.penalty, yMin: 0 },
+    { key: "respect", title: "Respect", log: true },
     { key: "territory", title: "Territory", yFmt: fmt.pct, yMin: 0, yMax: 1 },
     { key: "power", title: "Power", log: true },
     { key: "incomeRate", title: "Gang income", log: true, yFmt: fmt.rate },
@@ -514,7 +546,7 @@
         "Counted at every gang update, using the task each member had when the game credited gains. " +
           "The timeline shows each member's main task in each sample interval." + seedNote,
       );
-      taskStack(grid, g);
+      taskLines(grid, g);
       taskTotals(grid, g);
       taskTimeline(grid, g);
     }
