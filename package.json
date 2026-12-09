@@ -1,0 +1,19 @@
+{
+  "name": "bitburner-sim",
+  "version": "0.1.0",
+  "description": "Run Bitburner scripts against a deterministic, time-accelerated simulation of the game's mechanics (gangs first).",
+  "type": "module",
+  "bin": { "bitburner-sim": "bin/bitburner-sim.js" },
+  "files": ["bin", "dist", "game/generated", "examples", "README.md", "LICENSE", "NOTICE"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "fetch-game": "sh scripts/fetch-game.sh",
+    "build:game": "node scripts/build-game.mjs",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test test/"
+  },
+  "dependencies": { "esbuild": "^0.25.0" },
+  "devDependencies": { "typescript": "^5.6.0", "@types/node": "^22.0.0" },
+  "license": "MIT"
+}
