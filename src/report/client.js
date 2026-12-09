@@ -224,8 +224,17 @@
       box.appendChild(lg);
     }
 
-    // Hover: every time chart draws a crisp guideline at the same game time; only the chart under
-    // the mouse shows the readout.
+    attachHover({ canvas, P, base, ts, tMax, X, y0, y1, readout, cssW,
+      body: (i) => opts.lines
+        .filter((l) => l.values[i] !== null && l.values[i] !== undefined)
+        .map((l) => `<div><i style="background:${l.color}"></i>${l.label}: ${yf(l.values[i])}${l.band && l.band.lo[i] !== null ? ` <span class="dim">[${yf(l.band.lo[i])} – ${yf(l.band.hi[i])}]</span>` : ""}</div>`)
+        .join(""),
+    });
+  }
+
+  /** Shared hover: a crisp guideline at the same game time on every time chart; readout only on the hovered one. */
+  function attachHover({ canvas, P, base, ts, tMax, X, y0, y1, readout, cssW, body }) {
+    const d = P.dpr;
     const cross = pack(rgb(T.secondary));
     function nearest(tt) {
       let i = 0, best = Infinity;
@@ -247,25 +256,157 @@
           readout.style.display = "none";
           return;
         }
-        const rows = opts.lines
-          .filter((l) => l.values[i] !== null && l.values[i] !== undefined)
-          .map((l) => `<div><i style="background:${l.color}"></i>${l.label}: ${yf(l.values[i])}${l.band && l.band.lo[i] !== null ? ` <span class="dim">[${yf(l.band.lo[i])} – ${yf(l.band.hi[i])}]</span>` : ""}</div>`);
-        readout.innerHTML = `<div class="dim">${dur(ts[i])}</div>` + rows.join("");
+        readout.innerHTML = `<div class="dim">${dur(ts[i])}</div>` + body(i);
         readout.style.display = "block";
         const left = X(ts[i]) / d + 10;
-        readout.style.left = (left + 180 > cssW ? left - 200 : left) + "px";
+        readout.style.left = (left + 200 > cssW ? left - 220 : left) + "px";
       },
     };
     TIME_CHARTS.push(self);
     canvas.addEventListener("mousemove", (ev) => {
       const r = canvas.getBoundingClientRect();
       const mx = (ev.clientX - r.left) * d;
+      const x0 = X(0), x1 = X(tMax);
       if (mx < x0 || mx > x1 || !ts.length) return;
       const tt = ((mx - x0) / (x1 - x0)) * tMax;
       for (const c of TIME_CHARTS) c.guide(tt, c === self);
     });
     canvas.addEventListener("mouseleave", () => {
       for (const c of TIME_CHARTS) c.guide(null, false);
+    });
+  }
+
+  // ---- what members are doing ---------------------------------------------------------------
+  function frame(parent, title, cssH, wide) {
+    const box = document.createElement("div");
+    box.className = wide ? "chart wide" : "chart";
+    box.innerHTML = `<div class="chart-title">${title}</div><div class="plot"><canvas></canvas><div class="labels"></div><div class="readout"></div></div>`;
+    parent.appendChild(box);
+    const plot = box.querySelector(".plot");
+    const cssW = Math.max(240, Math.floor(plot.clientWidth));
+    plot.style.height = cssH + "px";
+    const canvas = box.querySelector("canvas");
+    const P = new Pix(canvas, cssW, cssH);
+    return { box, canvas, P, cssW, cssH, labels: box.querySelector(".labels"), readout: box.querySelector(".readout") };
+  }
+
+  function taskLegend(box, names, colors, used) {
+    const lg = document.createElement("div");
+    lg.className = "legend";
+    lg.innerHTML = names.map((n, k) => (used && !used[k] ? "" : `<span><i style="background:${colors[k]}"></i>${n}</span>`)).join("");
+    box.appendChild(lg);
+  }
+
+  /** Stacked area of how many members are on each task, drawn as solid 1px columns. */
+  function taskStack(parent, g) {
+    const tk = g.tasks;
+    const ts = g.t;
+    const F = frame(parent, "Members per task", 200);
+    const { P, cssW, cssH } = F;
+    const d = P.dpr;
+    const tMax = ts.length ? ts[ts.length - 1] : 1;
+    let maxM = 1;
+    for (let i = 0; i < ts.length; i++) {
+      let sum = 0;
+      for (const arr of tk.members) sum += arr[i] || 0;
+      maxM = Math.max(maxM, sum);
+    }
+    const Y = makeY(0, Math.max(12, Math.ceil(maxM)), false);
+    const x0 = PAD.l * d, x1 = (cssW - PAD.r) * d - 1, y0 = PAD.t * d, y1 = (cssH - PAD.b) * d - 1;
+    const X = (t) => x0 + (tMax > 0 ? t / tMax : 0) * (x1 - x0);
+    const Yp = (v) => y1 - Y.f(v) * (y1 - y0);
+    const cols = tk.names.map((n, k) => pack(rgb(g.taskColors[k])));
+    P.clear(rgb(T.backgroundprimary));
+    for (const v of Y.ticks) P.hline(x0, x1, Yp(v), pack(rgb(T.well)));
+    for (let i = 1; i < ts.length; i++) {
+      const xa = Math.round(X(ts[i - 1])) + 1, xb = Math.round(X(ts[i]));
+      let acc = 0;
+      for (let k = 0; k < tk.names.length; k++) {
+        const v = tk.members[k][i] || 0;
+        if (v <= 0) continue;
+        const ya = Math.round(Yp(acc)), yb = Math.round(Yp(acc + v));
+        acc += v;
+        if (ya - yb < 1) continue;
+        for (let x = xa; x <= xb; x++) P.vline(x, yb + 1, ya, cols[k]);
+      }
+    }
+    P.hline(x0, x1, y1, pack(rgb(T.secondarydark)));
+    P.vline(x0, y0, y1, pack(rgb(T.secondarydark)));
+    P.flush();
+    const base = new Uint32Array(P.buf);
+    let html = "";
+    for (const v of Y.ticks) html += `<span class="yl" style="top:${Yp(v) / d - 7}px;width:${PAD.l - 6}px">${fmt.int(v)}</span>`;
+    for (const t of timeTicks(tMax, 8)) html += `<span class="xl" style="left:${X(t) / d - 30}px;top:${cssH - PAD.b + 3}px">${dur(t)}</span>`;
+    F.labels.innerHTML = html;
+    const used = tk.totalMs.map((x) => x > 0);
+    taskLegend(F.box, tk.names, g.taskColors, used);
+    attachHover({ canvas: F.canvas, P, base, ts, tMax, X, y0, y1, readout: F.readout, cssW,
+      body: (i) => tk.names
+        .map((n, k) => [n, k, tk.members[k][i] || 0])
+        .filter(([, , v]) => v > 0.005)
+        .sort((a, b) => b[2] - a[2])
+        .map(([n, k, v]) => `<div><i style="background:${g.taskColors[k]}"></i>${n}: ${v.toFixed(1)}</div>`)
+        .join("") || `<div class="dim">no members</div>`,
+    });
+  }
+
+  /** Total member-time per task as plain HTML bars. */
+  function taskTotals(parent, g) {
+    const tk = g.tasks;
+    const total = tk.totalMs.reduce((a, b) => a + b, 0) || 1;
+    const max = Math.max(...tk.totalMs, 1);
+    const rows = tk.names
+      .map((n, k) => [n, k, tk.totalMs[k]])
+      .filter(([, , ms]) => ms > 0)
+      .sort((a, b) => b[2] - a[2])
+      .map(([n, k, ms]) =>
+        `<div class="trow"><span class="tname">${n}</span><span class="tbar"><b style="width:${(ms / max) * 100}%;background:${g.taskColors[k]}"></b></span>` +
+        `<span class="tval">${(ms / 3600000).toFixed(1)}h · ${((ms / total) * 100).toFixed(1)}%</span></div>`)
+      .join("");
+    const box = document.createElement("div");
+    box.className = "chart";
+    box.innerHTML = `<div class="chart-title">Total member-time per task</div><div class="tasks">${rows}</div>`;
+    parent.appendChild(box);
+  }
+
+  /** One row per member, coloured by the task they spent most of each sample interval on. */
+  function taskTimeline(parent, g) {
+    const names = Object.keys(g.members);
+    const ts = g.t;
+    const rowH = 12;
+    const cssH = PAD.t + names.length * rowH + PAD.b + 2;
+    const F = frame(parent, "Member task timeline", cssH, true);
+    const { P, cssW } = F;
+    const d = P.dpr;
+    const tMax = ts.length ? ts[ts.length - 1] : 1;
+    const x0 = PAD.l * d, x1 = (cssW - PAD.r) * d - 1, y0 = PAD.t * d, y1 = (cssH - PAD.b) * d - 1;
+    const X = (t) => x0 + (tMax > 0 ? t / tMax : 0) * (x1 - x0);
+    const cols = g.tasks.names.map((n, k) => pack(rgb(g.taskColors[k])));
+    P.clear(rgb(T.backgroundprimary));
+    names.forEach((n, r) => {
+      const ya = y0 + r * rowH * d + d, yb = y0 + (r + 1) * rowH * d - d;
+      const task = g.members[n].task;
+      for (let i = 1; i < ts.length; i++) {
+        const k = task[i];
+        if (k === null || k === undefined) continue;
+        const xa = Math.round(X(ts[i - 1])) + 1, xb = Math.round(X(ts[i]));
+        P.rect(xa, ya, Math.max(xa, xb), yb, cols[k]);
+      }
+    });
+    P.hline(x0, x1, y1, pack(rgb(T.secondarydark)));
+    P.vline(x0, y0, y1, pack(rgb(T.secondarydark)));
+    P.flush();
+    const base = new Uint32Array(P.buf);
+    let html = names.map((n, r) => `<span class="yl" style="top:${PAD.t + r * rowH - 1}px;width:${PAD.l - 6}px">${n}</span>`).join("");
+    for (const t of timeTicks(tMax, 8)) html += `<span class="xl" style="left:${X(t) / d - 30}px;top:${cssH - PAD.b + 3}px">${dur(t)}</span>`;
+    F.labels.innerHTML = html;
+    taskLegend(F.box, g.tasks.names, g.taskColors, g.tasks.totalMs.map((x) => x > 0));
+    attachHover({ canvas: F.canvas, P, base, ts, tMax, X, y0, y1, readout: F.readout, cssW,
+      body: (i) => names
+        .map((n) => [n, g.members[n].task[i]])
+        .filter(([, k]) => k !== null && k !== undefined)
+        .map(([n, k]) => `<div><i style="background:${g.taskColors[k]}"></i>${n}: ${g.tasks.names[k]}</div>`)
+        .join("") || `<div class="dim">no members</div>`,
     });
   }
 
@@ -362,6 +503,20 @@
           band: g.bands ? { lo: g.bands[c.key].p10, hi: g.bands[c.key].p90 } : null,
         })),
       });
+    }
+
+    for (const g of groups) {
+      if (!g.tasks || !g.tasks.names.length) continue;
+      const label = groups.length > 1 ? ` · ${g.label}` : "";
+      const seedNote = many ? ` Shown for seed ${g.memberSeed}.` : "";
+      const grid = section(
+        "What members are doing" + label,
+        "Counted at every gang update, using the task each member had when the game credited gains. " +
+          "The timeline shows each member's main task in each sample interval." + seedNote,
+      );
+      taskStack(grid, g);
+      taskTotals(grid, g);
+      taskTimeline(grid, g);
     }
 
     for (const g of groups) {

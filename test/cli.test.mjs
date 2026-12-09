@@ -133,6 +133,10 @@ test("every run writes an HTML report with series, member multipliers and a hold
   const m1 = Object.values(g.members)[0];
   assert.equal(m1.asc.str.length, g.t.length);
   assert.ok(g.histogram.counts.reduce((a, b) => a + b, 0) > 1000);
+  // Task usage: member-time adds up to the members present, and every member has a task row.
+  assert.ok(g.tasks.names.includes("Train Combat"));
+  assert.equal(g.tasks.members.length, g.tasks.names.length);
+  assert.equal(m1.task.length, g.t.length);
   assert.doesNotMatch(html, /<script src=/, "no external scripts");
 });
 

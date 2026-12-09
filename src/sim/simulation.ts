@@ -54,6 +54,16 @@ export type Series = Record<(typeof SERIES_KEYS)[number], number[]>;
 export interface MemberSeries {
   asc: Record<Stat, (number | null)[]>;
   total: Record<Stat, (number | null)[]>;
+  /** Index into TaskUsage.names of the task the member spent most of each sample interval on. */
+  task: (number | null)[];
+}
+/** What members were doing, measured at every gang update (the task in effect when gains are counted). */
+export interface TaskUsage {
+  names: string[];
+  /** Total member-time per task, in game ms. */
+  totalMs: number[];
+  /** Average number of members on each task over each sample interval, aligned with Series.t. */
+  members: number[][];
 }
 function emptyStats(): Record<Stat, (number | null)[]> {
   return { hack: [], str: [], def: [], dex: [], agi: [], cha: [] };
@@ -107,6 +117,7 @@ export interface RunResult {
   isHackingGang: boolean;
   series: Series;
   members: Record<string, MemberSeries>;
+  tasks: TaskUsage;
 }
 
 interface Timer {
@@ -199,6 +210,9 @@ export class Simulation {
   private clashesLost = 0;
   private penaltyWeighted = 0;
   private territoryTickPhase = 0;
+  private tasks: TaskUsage = { names: [], totalMs: [], members: [] };
+  private bucketTaskMs: number[] = [];
+  private bucketMemberTask = new Map<string, Map<number, number>>();
   private series: Series = Object.fromEntries(SERIES_KEYS.map((k) => [k, []])) as unknown as Series;
   private memberSeries: Record<string, MemberSeries> = {};
   private penaltyMax = 0;
@@ -570,6 +584,24 @@ export class Simulation {
     }
   }
 
+  /** Credit each member's current task with the game time about to be processed. */
+  private countTasks(ms: number): void {
+    for (const m of this.gang.members) {
+      let k = this.tasks.names.indexOf(m.task);
+      if (k < 0) {
+        k = this.tasks.names.push(m.task) - 1;
+        this.tasks.totalMs.push(0);
+        this.tasks.members.push([]);
+        this.bucketTaskMs.push(0);
+      }
+      this.tasks.totalMs[k] += ms;
+      this.bucketTaskMs[k] += ms;
+      let acc = this.bucketMemberTask.get(m.name);
+      if (!acc) this.bucketMemberTask.set(m.name, (acc = new Map()));
+      acc.set(k, (acc.get(k) ?? 0) + ms);
+    }
+  }
+
   /** Ascension multipliers per member at this sample, with and without equipment and augs. */
   private recordMembers(): void {
     const n = this.series.t.length; // index of the sample just pushed is n - 1
@@ -577,7 +609,7 @@ export class Simulation {
     for (const m of this.gang.members) {
       let rec = this.memberSeries[m.name];
       if (!rec) {
-        rec = { asc: emptyStats(), total: emptyStats() };
+        rec = { asc: emptyStats(), total: emptyStats(), task: new Array(n - 1).fill(null) };
         for (const st of STATS) {
           rec.asc[st] = new Array(n - 1).fill(null);
           rec.total[st] = new Array(n - 1).fill(null);
@@ -590,8 +622,25 @@ export class Simulation {
         rec.total[st].push(asc * (m[`${st}_mult`] as number));
       }
     }
+    // Task usage over the interval that just ended.
+    const span = n > 1 ? this.series.t[n - 1] - this.series.t[n - 2] : 0;
+    for (let k = 0; k < this.tasks.names.length; k++) {
+      while (this.tasks.members[k].length < n - 1) this.tasks.members[k].push(0);
+      this.tasks.members[k].push(span > 0 ? this.bucketTaskMs[k] / span : 0);
+      this.bucketTaskMs[k] = 0;
+    }
+    for (const [name, acc] of this.bucketMemberTask) {
+      const rec = this.memberSeries[name];
+      if (!rec) continue;
+      while (rec.task.length < n - 1) rec.task.push(null);
+      let best: number | null = null;
+      for (const [k, ms] of acc) if (best === null || ms > acc.get(best)!) best = k;
+      rec.task[n - 1] = best;
+    }
+    this.bucketMemberTask.clear();
     // Pad members who died (or were renamed away) so every array stays aligned with series.t.
     for (const rec of Object.values(this.memberSeries)) {
+      while (rec.task.length < n) rec.task.push(null);
       for (const st of STATS) {
         while (rec.asc[st].length < n) rec.asc[st].push(null);
         while (rec.total[st].length < n) rec.total[st].push(null);
@@ -677,6 +726,7 @@ export class Simulation {
       this.addIncome((gangAt - this.now) * incomePerMs);
       this.now = gangAt;
       this.cycle += cyclesToGang;
+      this.countTasks(cyclesToGang * MS_PER_CYCLE);
       const waiting = G.GangPromise.resolve !== null;
       this.gang.process(cyclesToGang);
       this.sample();
@@ -700,6 +750,12 @@ export class Simulation {
     const wallMs = wallNow() - wallStart;
     await Promise.all([closeStream(this.logStream), closeStream(this.traceStream)]);
     return this.result(endReason, untilMet, wallMs);
+  }
+
+  private finalTasks(): TaskUsage {
+    const n = this.series.t.length;
+    for (const arr of this.tasks.members) while (arr.length < n) arr.push(0);
+    return this.tasks;
   }
 
   private addIncome(amount: number): void {
@@ -756,6 +812,7 @@ export class Simulation {
       isHackingGang: g.isHackingGang,
       series: this.series,
       members: this.memberSeries,
+      tasks: this.finalTasks(),
     };
   }
 }

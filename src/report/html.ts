@@ -37,6 +37,23 @@ const MEMBER_PALETTE = [
   "#faffdf", "#f80", "#AAA", "#090", "#36c", "#c0c",
 ];
 
+/** Fixed colours per task so reports are comparable: respect green, money gold, fighting red, cleanup blue, training grey. */
+const TASK_COLORS: Record<string, string> = {
+  Unassigned: "#333",
+  "Train Combat": "#888", "Train Hacking": "#AAA", "Train Charisma": "#666",
+  "Territory Warfare": "#dd3434",
+  "Vigilante Justice": "#69f", "Ethical Hacking": "#69f",
+  Terrorism: "#0f0", Cyberterrorism: "#0f0",
+  "Human Trafficking": "#ffd700", "Money Laundering": "#ffd700",
+  "Mug People": "#090", Ransomware: "#090",
+  "Deal Drugs": "#adff2f", Phishing: "#adff2f",
+  "Strongarm Civilians": "#66cfbc", "Identity Theft": "#66cfbc",
+  "Run a Con": "#a671d1", "DDoS Attacks": "#a671d1",
+  "Armed Robbery": "#f80", "Plant Virus": "#f80",
+  "Traffick Illegal Arms": "#c0c", "Fraud & Counterfeiting": "#c0c",
+  "Threaten & Blackmail": "#faffdf",
+};
+
 export interface ReportGroup {
   label: string;
   results: RunResult[];
@@ -102,6 +119,8 @@ export function buildReport(opts: { title: string; summaryText: string; groups: 
         isHackingGang: first.isHackingGang,
         members: first.members,
         memberSeed: first.seed,
+        tasks: first.tasks,
+        taskColors: first.tasks.names.map((n) => TASK_COLORS[n] ?? "#fff"),
         histogram: mergedHistogram(g.results),
       };
       if (g.results.length === 1) return { ...base, t: first.series.t, series: first.series };
@@ -140,6 +159,13 @@ export function buildReport(opts: { title: string; summaryText: string; groups: 
              padding: 4px 6px; font-size: 11px; color: ${THEME.primary}; pointer-events: none; z-index: 2; }
   .readout i, .legend i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; }
   .dim { color: ${THEME.secondary}; }
+  .chart.wide { grid-column: 1 / -1; }
+  .tasks { padding: 4px 4px 2px; }
+  .trow { display: grid; grid-template-columns: 170px minmax(0, 1fr) 120px; gap: 8px; align-items: center; margin: 3px 0; font-size: 12px; }
+  .tname { color: ${THEME.secondarylight}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tbar { height: 10px; background: ${THEME.well}; }
+  .tbar b { display: block; height: 10px; }
+  .tval { color: ${THEME.primary}; text-align: right; white-space: nowrap; }
   .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 4px 0; font-size: 11px; color: ${THEME.secondarylight}; }
 </style>
 </head>

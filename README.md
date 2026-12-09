@@ -87,6 +87,9 @@ and prints its path at the end. `--open` opens it when the run finishes. The rep
 - the text summary
 - charts over game time: respect, wanted level penalty, territory, power, gang income, money,
   faction reputation, members and the lowest clash win chance
+- what members are doing: how many are on each task over time (stacked), total member-time per
+  task, and a timeline row per member coloured by their main task. Tasks are counted at every gang
+  update, so short switches such as one-tick Territory Warfare for power are included
 - each member's ascension multipliers for every stat, once excluding and once including
   equipment and augmentations
 - a histogram of how long the script held the thread on each wake
