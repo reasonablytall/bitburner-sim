@@ -491,10 +491,9 @@
 
   // ---- page ---------------------------------------------------------------------------------
   const SERIES_CHARTS = [
-    // Wanted level and its penalty lead the grid so they sit side by side at any width.
-    { key: "wanted", title: "Wanted level", log: true },
-    { key: "wantedPenalty", title: "Wanted level penalty", yFmt: fmt.penalty, yMin: 0 },
     { key: "respect", title: "Respect", log: true },
+    { key: "wantedPenalty", title: "Wanted level penalty", yFmt: fmt.penalty, yMin: 0 },
+    { key: "wanted", title: "Wanted level", log: true },
     { key: "territory", title: "Territory", yFmt: fmt.pct, yMin: 0, yMax: 1 },
     { key: "power", title: "Power", log: true },
     { key: "incomeRate", title: "Gang income", log: true, yFmt: fmt.rate },
