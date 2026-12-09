@@ -146,7 +146,7 @@ export function buildReport(opts: { title: string; summaryText: string; groups: 
        border-bottom: 1px solid ${THEME.welllight}; padding-bottom: 4px; }
   .note { color: ${THEME.secondary}; margin: 4px 0 10px; }
   pre.summary { color: ${THEME.primary}; background: ${THEME.backgroundprimary}; border: 1px solid ${THEME.welllight};
-                padding: 10px 12px; overflow-x: auto; margin: 0; }
+                padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px 18px; }
   .chart { border: 1px solid ${THEME.well}; padding: 6px 6px 4px; }
   .chart-title { color: ${THEME.primarylight}; margin: 0 0 4px 4px; }
