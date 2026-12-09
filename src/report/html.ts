@@ -124,6 +124,7 @@ export function buildReport(opts: { title: string; summaryText: string; groups: 
         members: first.members,
         memberSeed: first.seed,
         tasks: first.tasks,
+        tooHard: first.tooHard,
         taskColors: first.tasks.names.map((n) => TASK_COLORS[n] ?? "#fff"),
         histogram: mergedHistogram(g.results),
       };

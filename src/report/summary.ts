@@ -38,6 +38,29 @@ export function endLine(r: RunResult): string {
   }
 }
 
+function topTimes(rec: Record<string, number>, n = 4): string {
+  const e = Object.entries(rec).sort((a, b) => b[1] - a[1]);
+  const shown = e.slice(0, n).map(([k, v]) => `${k} ${formatDuration(v)}`);
+  if (e.length > n) shown.push(`+${e.length - n} more`);
+  return shown.join(" · ");
+}
+
+/** Member-time on tasks that pay respect or money but paid that member nothing. */
+function tooHardRows(r: RunResult): Row[] {
+  const th = r.tooHard;
+  const all = r.tasks.totalMs.reduce((a, b) => a + b, 0);
+  if (!th.totalMs) return [["tasks too hard", "none (every member earned from their task)"]];
+  return [
+    [
+      "tasks too hard",
+      `${formatDuration(th.totalMs)} member-time (${formatPercent(all ? th.totalMs / all : 0)}) earning nothing, ` +
+        `${th.stretches.toLocaleString()} times, first @ ${ms(th.firstAtMs)}`,
+    ],
+    ["  by task", topTimes(th.byTask)],
+    ["  by member", topTimes(th.byMember)],
+  ];
+}
+
 function scriptThreadRows(r: RunResult): Row[] {
   const t = r.scriptThread;
   return [
@@ -79,6 +102,7 @@ export function single(r: RunResult): string {
       ["", "final", "milestones"],
     ),
   );
+  out.push("", table(tooHardRows(r)));
   out.push("", table(scriptThreadRows(r)));
   out.push("", "API calls: " + topCalls(r.apiCalls));
   const ns = Object.entries(r.notSimulated);
@@ -123,6 +147,7 @@ export const METRICS: Metric[] = [
   { label: "members", get: (r) => r.final.members, fmt: (v) => String(Math.round(v)), better: "higher", diff: "absolute" },
   { label: "50% territory at", get: (r) => r.milestones.territory["50%"], fmt: formatDuration, better: "lower", diff: "absolute" },
   { label: "wanted penalty avg", get: (r) => r.health.wantedPenaltyAvg, fmt: (v) => "-" + formatPercent(v, 2), fmtDiff: (v) => formatPercent(v, 2), better: "lower", diff: "absolute" },
+  { label: "too-hard member-time", get: (r) => r.tooHard.totalMs, fmt: formatDuration, better: "lower", diff: "absolute" },
   { label: "deaths", get: (r) => r.health.deaths, fmt: (v) => formatShort(v), better: "lower", diff: "absolute" },
   { label: "equipment spent", get: (r) => r.final.gangExpenses, fmt: formatMoney, better: "lower", diff: "percent" },
   { label: "script busy (total)", get: (r) => r.scriptThread.totalMs, fmt: (v) => `${v.toFixed(0)}ms`, better: "lower", diff: "percent" },

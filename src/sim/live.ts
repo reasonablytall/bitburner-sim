@@ -25,6 +25,8 @@ export const LIVE_FIELDS = [
   "deaths",
   "clashWinChanceMin",
   "warfare",
+  "tooHardNow", // members on a task their stats are too low to earn anything from
+  "tooHardMs", // cumulative member-time spent that way
 ] as const;
 
 export type LiveField = (typeof LIVE_FIELDS)[number];

@@ -26,6 +26,9 @@
     int: (n) => String(Math.round(n)),
     ms: (n) => (n < 1 ? n.toFixed(3) : n < 10 ? n.toFixed(2) : n.toFixed(0)) + "ms",
   };
+  function esc(v) {
+    return String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  }
   function dur(ms) {
     const s = ms / 1000;
     if (s < 60) return s.toFixed(0) + "s";
@@ -325,6 +328,35 @@
     });
   }
 
+  /** Members on tasks that pay respect or money but paid them nothing, over time and in total. */
+  function tooHard(parent, g) {
+    const th = g.tooHard;
+    chart(parent, {
+      title: "Members on tasks too hard for them",
+      t: g.t,
+      yFmt: (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1)),
+      yMin: 0,
+      yMax: 1,
+      lines: [{ label: "members", color: T.warning, values: th.members }],
+    });
+    const all = g.tasks.totalMs.reduce((a, b) => a + b, 0) || 1;
+    const rows = (rec) => {
+      const e = Object.entries(rec).sort((a, b) => b[1] - a[1]);
+      const max = Math.max(1, ...e.map(([, v]) => v));
+      return e.map(([n, ms]) =>
+        `<div class="trow"><span class="tname">${esc(n)}</span><span class="tbar"><b style="width:${(ms / max) * 100}%;border-color:${T.warning}"></b></span>` +
+        `<span class="tval">${dur(ms)}</span></div>`).join("");
+    };
+    const box = document.createElement("div");
+    box.className = "chart";
+    box.innerHTML = th.totalMs
+      ? `<div class="chart-title">Too-hard member-time: ${dur(th.totalMs)} (${((th.totalMs / all) * 100).toFixed(1)}% of all member-time)</div>` +
+        `<div class="note">${th.stretches.toLocaleString()} times a member was on a task their stats were too low to earn respect or money from. First at ${dur(th.firstAtMs)}.</div>` +
+        `<div class="tasks"><div class="dim">by task</div>${rows(th.byTask)}<div class="dim" style="margin-top:8px">by member</div>${rows(th.byMember)}</div>`
+      : `<div class="chart-title">Too-hard member-time: none</div><div class="note">Every member earned respect or money from every paying task they were on.</div>`;
+    parent.appendChild(box);
+  }
+
   /** Total member-time per task as plain HTML bars. */
   function taskTotals(parent, g) {
     const tk = g.tasks;
@@ -609,6 +641,7 @@
       taskLines(grid, g);
       taskTotals(grid, g);
       taskTimeline(grid, g);
+      if (g.tooHard) tooHard(grid, g);
     }
 
     for (const g of groups) {

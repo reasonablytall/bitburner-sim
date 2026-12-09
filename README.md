@@ -84,15 +84,20 @@ Run `bitburner-sim --help` for every option.
 Every run also writes a self-contained HTML report to your temp folder (`$TMPDIR/bitburner-sim/`)
 and prints its path at the end. `--open` opens it when the run finishes. The report contains:
 
-- the text summary
-- charts over game time: respect, wanted level penalty, territory, power, gang income, money,
-  faction reputation, members and the lowest clash win chance
+- the text summary, led by three key times: 12 members, lowest clash win chance above 50%, and
+  100% territory
+- charts over game time: respect, wanted level penalty, wanted level, territory, power, gang
+  income, money, faction reputation, members and the lowest clash win chance
 - what members are doing: how many are on each task over time (stacked), total member-time per
   task, and a timeline row per member coloured by their main task. Tasks are counted at every gang
   update, so short switches such as one-tick Territory Warfare for power are included
+- tasks too hard for the member: time spent on a task that pays respect or money while the
+  game's gain formulas pay that member nothing for it (their stats are below the task's
+  difficulty), over time and totalled by task and by member. The summary and the live view report
+  it too, and the live view warns when it starts, then again after 1h, 2h, 4h… per task
 - each member's ascension multipliers for every stat, once excluding and once including
   equipment and augmentations, then each member's skill levels
-- a histogram of how long the script held the thread on each wake
+- a PDF and CDF of how long the script held the thread on each wake, to the microsecond
 
 With `--seeds`, the lines are medians with p10–p90 bands. With `compare`, both scripts are drawn
 on the same charts. Hover a chart to read values.

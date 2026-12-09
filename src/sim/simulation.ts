@@ -69,6 +69,21 @@ export interface TaskUsage {
   /** Average number of members on each task over each sample interval, aligned with Series.t. */
   members: number[][];
 }
+/**
+ * Member-time spent on tasks that pay respect or money but that the member's stats are too low to
+ * earn anything from (the game's gain formulas return 0 for them).
+ */
+export interface TooHard {
+  totalMs: number;
+  byTask: Record<string, number>;
+  byMember: Record<string, number>;
+  /** Times a member started such a stretch (a member moving onto a task too hard for them). */
+  stretches: number;
+  firstAtMs: number | null;
+  /** Average number of members on a task too hard for them over each sample interval, aligned with Series.t. */
+  members: number[];
+}
+
 function emptyStats(): Record<Stat, (number | null)[]> {
   return { hack: [], str: [], def: [], dex: [], agi: [], cha: [] };
 }
@@ -122,6 +137,7 @@ export interface RunResult {
   series: Series;
   members: Record<string, MemberSeries>;
   tasks: TaskUsage;
+  tooHard: TooHard;
 }
 
 interface Timer {
@@ -216,6 +232,11 @@ export class Simulation {
   private territoryTickPhase = 0;
   private tasks: TaskUsage = { names: [], totalMs: [], members: [] };
   private bucketTaskMs: number[] = [];
+  private tooHard: TooHard = { totalMs: 0, byTask: {}, byMember: {}, stretches: 0, firstAtMs: null, members: [] };
+  private bucketTooHardMs = 0;
+  private tooHardNow = new Set<string>();
+  /** Per task: when the next too-hard warning may fire, and the gap after it (doubles each time). */
+  private tooHardWarn = new Map<string, { nextAt: number; gapMs: number }>();
   private bucketMemberTask = new Map<string, Map<number, number>>();
   private series: Series = Object.fromEntries(SERIES_KEYS.map((k) => [k, []])) as unknown as Series;
   private memberSeries: Record<string, MemberSeries> = {};
@@ -606,6 +627,55 @@ export class Simulation {
       if (!acc) this.bucketMemberTask.set(m.name, (acc = new Map()));
       acc.set(k, (acc.get(k) ?? 0) + ms);
     }
+    this.countTooHard(ms);
+  }
+
+  /**
+   * Find members on a task that pays respect or money but pays them nothing, using the game's own
+   * gain formulas with the stats in effect for the update about to run.
+   */
+  private countTooHard(ms: number): void {
+    const th = this.tooHard;
+    const now = new Set<string>();
+    const byTask = new Map<string, { names: string[]; missing: Set<string> }>();
+    for (const m of this.gang.members) {
+      const task = m.getTask();
+      const missing: string[] = [];
+      if (task.baseRespect > 0 && !(m.calculateRespectGain(this.gang) > 0)) missing.push("respect");
+      if (task.baseMoney > 0 && !(m.calculateMoneyGain(this.gang) > 0)) missing.push("money");
+      if (!missing.length) continue;
+      const key = `${m.name}\u0000${m.task}`;
+      now.add(key);
+      th.totalMs += ms;
+      th.byTask[m.task] = (th.byTask[m.task] ?? 0) + ms;
+      th.byMember[m.name] = (th.byMember[m.name] ?? 0) + ms;
+      this.bucketTooHardMs += ms;
+      if (!this.tooHardNow.has(key)) {
+        th.stretches++;
+        th.firstAtMs ??= this.now;
+      }
+      let e = byTask.get(m.task);
+      if (!e) byTask.set(m.task, (e = { names: [], missing: new Set() }));
+      e.names.push(m.name);
+      for (const x of missing) e.missing.add(x);
+    }
+    this.tooHardNow = now;
+    this.live.set("tooHardNow", now.size);
+    this.live.set("tooHardMs", th.totalMs);
+    // Warn the first time a task is too hard for someone, then again after 1h, 2h, 4h... of game time.
+    for (const [task, e] of byTask) {
+      const w = this.tooHardWarn.get(task) ?? { nextAt: -Infinity, gapMs: 3_600_000 / 2 };
+      if (this.now < w.nextAt) continue;
+      w.gapMs *= 2;
+      w.nextAt = this.now + w.gapMs;
+      this.tooHardWarn.set(task, w);
+      const who = e.names.length > 3 ? `${e.names.slice(0, 3).join(", ")} +${e.names.length - 3}` : e.names.join(", ");
+      this.opts.onEvent?.({
+        type: "warn",
+        gameMs: this.now,
+        text: `${task} too hard for ${who} (no ${[...e.missing].join(" or ")}); ${formatDuration(th.byTask[task])} member-time so far`,
+      });
+    }
   }
 
   /** Ascension multipliers per member at this sample, with and without equipment and augs. */
@@ -643,6 +713,9 @@ export class Simulation {
       this.tasks.members[k].push(span > 0 ? this.bucketTaskMs[k] / span : 0);
       this.bucketTaskMs[k] = 0;
     }
+    while (this.tooHard.members.length < n - 1) this.tooHard.members.push(0);
+    this.tooHard.members.push(span > 0 ? this.bucketTooHardMs / span : 0);
+    this.bucketTooHardMs = 0;
     for (const [name, acc] of this.bucketMemberTask) {
       const rec = this.memberSeries[name];
       if (!rec) continue;
@@ -775,6 +848,7 @@ export class Simulation {
   private finalTasks(): TaskUsage {
     const n = this.series.t.length;
     for (const arr of this.tasks.members) while (arr.length < n) arr.push(0);
+    while (this.tooHard.members.length < n) this.tooHard.members.push(0);
     return this.tasks;
   }
 
@@ -833,6 +907,7 @@ export class Simulation {
       series: this.series,
       members: this.memberSeries,
       tasks: this.finalTasks(),
+      tooHard: this.tooHard,
     };
   }
 }

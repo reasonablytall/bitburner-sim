@@ -9,6 +9,9 @@ export interface GangMemberT {
   augmentations: string[];
   updateSkillLevels(): void;
   assignToTask(task: string): boolean;
+  getTask(): { name: string; baseRespect: number; baseMoney: number; baseWanted: number };
+  calculateRespectGain(gang: GangT): number;
+  calculateMoneyGain(gang: GangT): number;
   [k: string]: unknown;
 }
 export interface GangT {

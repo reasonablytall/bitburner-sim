@@ -213,7 +213,7 @@ export class LiveView {
       c.bold(this.header),
       `${c.cyan(bar(frac, width))} ${formatPercent(frac)} ${status}`,
       `${c.dim("game time")} ${formatDuration(L.gameTimeMs)} / ${formatDuration(L.durationMs)}   ${c.dim("speed")} ${Math.round(speed).toLocaleString("en-US")}x   ${c.dim("wall")} ${formatDuration(wall)}`,
-      `${c.dim("members")} ${L.members} / ${L.maxMembers}   ${c.dim("deaths")} ${L.deaths}   ${c.dim("warfare")} ${L.warfare ? c.yellow("on") : "off"}   ${c.dim("min clash win")} ${formatPercent(L.clashWinChanceMin)}`,
+      `${c.dim("members")} ${L.members} / ${L.maxMembers}   ${c.dim("deaths")} ${L.deaths}   ${c.dim("warfare")} ${L.warfare ? c.yellow("on") : "off"}   ${c.dim("min clash win")} ${formatPercent(L.clashWinChanceMin)}   ${c.dim("too hard")} ${L.tooHardNow ? c.yellow(String(L.tooHardNow)) : "0"} (${formatDuration(L.tooHardMs)})`,
       row("respect", `${formatShort(L.respect)} (+${formatShort(L.respectRate)}/s)`, "respect", true),
       row("wanted penalty", `-${formatPercent(L.wantedPenalty, 2)}`, "wantedPenalty"),
       row("territory", formatPercent(L.territory), "territory"),
