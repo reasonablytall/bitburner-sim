@@ -56,6 +56,13 @@ export function single(r: RunResult): string {
   const out: string[] = [header(r), ""];
   out.push(
     table(
+      KEY_METRICS.map((k) => [k.label, ms(k.get(r))]),
+      ["key metrics", "time"],
+    ),
+    "",
+  );
+  out.push(
+    table(
       [
         ["members", String(f.members), m.maxMembers !== null ? `12 @ ${ms(m.maxMembers)}` : "12 not reached"],
         ["respect", formatShort(f.respect), `+${formatShort(f.respectRatePerSec)}/s at end`],
@@ -99,6 +106,13 @@ export interface Metric {
   fmtDiff?: (v: number) => string;
 }
 
+/** Headline times shown first in every summary. */
+export const KEY_METRICS: Metric[] = [
+  { label: "12 members", get: (r) => r.milestones.maxMembers, fmt: formatDuration, better: "lower", diff: "absolute" },
+  { label: "min clash win > 50%", get: (r) => r.milestones.clashWin50 ?? null, fmt: formatDuration, better: "lower", diff: "absolute" },
+  { label: "100% territory", get: (r) => r.milestones.territory["100%"], fmt: formatDuration, better: "lower", diff: "absolute" },
+];
+
 export const METRICS: Metric[] = [
   { label: "respect", get: (r) => r.final.respect, fmt: formatShort, better: "higher", diff: "percent" },
   { label: "gang income", get: (r) => r.final.gangIncome, fmt: formatMoney, better: "higher", diff: "percent" },
@@ -107,7 +121,6 @@ export const METRICS: Metric[] = [
   { label: "territory", get: (r) => r.final.territory, fmt: (v) => formatPercent(v), better: "higher", diff: "absolute" },
   { label: "power", get: (r) => r.final.power, fmt: formatShort, better: "higher", diff: "percent" },
   { label: "members", get: (r) => r.final.members, fmt: (v) => String(Math.round(v)), better: "higher", diff: "absolute" },
-  { label: "12 members at", get: (r) => r.milestones.maxMembers, fmt: formatDuration, better: "lower", diff: "absolute" },
   { label: "50% territory at", get: (r) => r.milestones.territory["50%"], fmt: formatDuration, better: "lower", diff: "absolute" },
   { label: "wanted penalty avg", get: (r) => r.health.wantedPenaltyAvg, fmt: (v) => "-" + formatPercent(v, 2), fmtDiff: (v) => formatPercent(v, 2), better: "lower", diff: "absolute" },
   { label: "deaths", get: (r) => r.health.deaths, fmt: (v) => formatShort(v), better: "lower", diff: "absolute" },
@@ -152,29 +165,46 @@ function fmtDist(d: Dist, m: Metric): string {
   return s;
 }
 
+/** Key metric across seeds: median [p10 – p90] of the seeds that got there, and how many did. */
+function fmtKey(d: Dist, m: Metric): string {
+  const reached = `${d.n}/${d.n + d.missing} seeds`;
+  if (d.n === 0) return `not reached (0/${d.missing} seeds)`;
+  if (d.n + d.missing === 1) return m.fmt(d.median);
+  return `${m.fmt(d.median)} [${m.fmt(d.p10)} – ${m.fmt(d.p90)}] · ${reached}`;
+}
+
 export function aggregate(results: RunResult[], title: string): string {
+  const keys: Row[] = KEY_METRICS.map((m) => [m.label, fmtKey(dist(results, m), m)]);
   const rows: Row[] = METRICS.map((m) => [m.label, fmtDist(dist(results, m), m)]);
-  return [title, "", table(rows, ["", "median [p10 – p90]"])].join("\n");
+  return [title, "", table(keys, ["key metrics", "median [p10 – p90] · seeds reached"]), "", table(rows, ["", "median [p10 – p90]"])].join("\n");
 }
 
 export function compare(a: RunResult[], b: RunResult[], labelA: string, labelB: string, title: string): string {
-  const rows: string[][] = [];
-  for (const m of METRICS) {
+  const keyRows = KEY_METRICS.map((m) => {
     const da = dist(a, m);
     const db = dist(b, m);
-    let diff = "";
-    if (da.n && db.n) {
-      const delta = db.median - da.median;
-      if (m.diff === "percent" && da.median !== 0) diff = `${delta >= 0 ? "+" : ""}${((delta / Math.abs(da.median)) * 100).toFixed(1)}%`;
-      else if (m.label.endsWith(" at")) diff = `${delta >= 0 ? "+" : "-"}${formatDuration(Math.abs(delta))}`;
-      else diff = `${delta >= 0 ? "+" : "-"}${(m.fmtDiff ?? m.fmt)(Math.abs(delta))}`;
-      const better = m.better === "higher" ? delta > 0 : delta < 0;
-      if (Math.abs(delta) > 1e-12) diff += better ? "  ▲" : "  ▼";
-    }
-    rows.push([m.label, fmtDist(da, m), fmtDist(db, m), diff]);
-  }
+    return [m.label, fmtKey(da, m), fmtKey(db, m), diffText(da, db, m)];
+  });
+  const rows: string[][] = [];
+  for (const m of METRICS) rows.push([m.label, fmtDist(dist(a, m), m), fmtDist(dist(b, m), m), diffText(dist(a, m), dist(b, m), m)]);
+  const k = tableN(keyRows, ["key metrics", labelA, labelB, `${labelB} vs ${labelA}`]);
   const t = tableN(rows, ["", labelA, labelB, `${labelB} vs ${labelA}`]);
-  return [title, "", t, "", "Values are median [p10 – p90] over seeds; ▲ means B is better on that metric."].join("\n");
+  return [title, "", k, "", t, "", "Values are median [p10 – p90] over seeds; ▲ means B is better on that metric."].join("\n");
+}
+
+function diffText(da: Dist, db: Dist, m: Metric): string {
+  let diff = "";
+  if (!da.n !== !db.n) return `only ${db.n ? "B" : "A"} reached  ${db.n ? "▲" : "▼"}`;
+  if (da.n && db.n) {
+    const delta = db.median - da.median;
+    if (Math.abs(delta) <= 1e-12) return "same";
+    if (m.diff === "percent" && da.median !== 0) diff = `${delta >= 0 ? "+" : ""}${((delta / Math.abs(da.median)) * 100).toFixed(1)}%`;
+    else if (m.fmt === formatDuration) diff = `${delta >= 0 ? "+" : "-"}${formatDuration(Math.abs(delta))}`;
+    else diff = `${delta >= 0 ? "+" : "-"}${(m.fmtDiff ?? m.fmt)(Math.abs(delta))}`;
+    const better = m.better === "higher" ? delta > 0 : delta < 0;
+    if (Math.abs(delta) > 1e-12) diff += better ? "  ▲" : "  ▼";
+  }
+  return diff;
 }
 
 function tableN(rows: string[][], headers: string[]): string {

@@ -68,6 +68,8 @@ export const TERRITORY_MILESTONES = [0.25, 0.5, 0.75, 1] as const;
 export interface Milestones {
   maxMembers: number | null;
   warfareEngaged: number | null;
+  /** First time the lowest clash win chance against any gang with territory went above 50%. */
+  clashWin50: number | null;
   territory: Record<string, number | null>;
 }
 
@@ -75,6 +77,7 @@ export function newMilestones(): Milestones {
   return {
     maxMembers: null,
     warfareEngaged: null,
+    clashWin50: null,
     territory: Object.fromEntries(TERRITORY_MILESTONES.map((t) => [`${t * 100}%`, null])),
   };
 }

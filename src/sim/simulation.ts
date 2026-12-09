@@ -543,6 +543,7 @@ export class Simulation {
       if (name === g.facName || all[name].territory <= 0) continue;
       minWin = Math.min(minWin, G.getClashWinChance(g.facName, name));
     }
+    if (ms.clashWin50 === null && minWin > 0.5) ms.clashWin50 = this.now;
 
     const L = this.live;
     L.set("gameTimeMs", this.now);
