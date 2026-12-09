@@ -145,8 +145,7 @@ export function buildReport(opts: { title: string; summaryText: string; groups: 
   h2 { font-size: 14px; color: ${THEME.primarylight}; margin: 28px 0 4px; font-weight: normal;
        border-bottom: 1px solid ${THEME.welllight}; padding-bottom: 4px; }
   .note { color: ${THEME.secondary}; margin: 4px 0 10px; }
-  pre.summary { color: ${THEME.primary}; background: ${THEME.backgroundprimary}; border: 1px solid ${THEME.welllight};
-                padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  pre.summary { color: ${THEME.primary}; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px 18px; }
   .chart { border: 1px solid ${THEME.well}; padding: 6px 6px 4px; }
   .chart-title { color: ${THEME.primarylight}; margin: 0 0 4px 4px; }
@@ -160,6 +159,7 @@ export function buildReport(opts: { title: string; summaryText: string; groups: 
   .readout i, .legend i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; }
   .dim { color: ${THEME.secondary}; }
   .chart.wide { grid-column: 1 / -1; }
+  .grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tasks { padding: 4px 4px 2px; }
   .trow { display: grid; grid-template-columns: 170px minmax(0, 1fr) 120px; gap: 8px; align-items: center; margin: 3px 0; font-size: 12px; }
   .tname { color: ${THEME.secondarylight}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -185,7 +185,7 @@
       // bands first, as solid pre-blended columns
       for (const ln of opts.lines) {
         if (!ln.band) continue;
-        const c = pack(blend(ln.color, 0.28, T.backgroundprimary));
+        const c = pack(blend(ln.color, ln.bandAlpha ?? 0.28, T.backgroundprimary));
         for (let i = 0; i < ts.length; i++) {
           const a = ln.band.lo[i], b = ln.band.hi[i];
           if (a === null || b === null || (opts.log && (a <= 0 || b <= 0))) continue;
@@ -225,10 +225,10 @@
     }
 
     attachHover({ canvas, P, base, ts, tMax, X, y0, y1, readout, cssW,
-      body: (i) => opts.lines
+      body: opts.body || ((i) => opts.lines
         .filter((l) => l.values[i] !== null && l.values[i] !== undefined)
         .map((l) => `<div><i style="background:${l.color}"></i>${l.label}: ${yf(l.values[i])}${l.band && l.band.lo[i] !== null ? ` <span class="dim">[${yf(l.band.lo[i])} – ${yf(l.band.hi[i])}]</span>` : ""}</div>`)
-        .join(""),
+        .join("")),
     });
   }
 
@@ -298,16 +298,30 @@
   }
 
   /** How many members are on each task: one 1px line per task (averaged over each sample interval). */
+  /** Members per task, stacked: a 1px line at the top of each task's band over a light tint of its colour. */
   function taskLines(parent, g) {
     const tk = g.tasks;
     const used = tk.names.map((n, k) => [n, k]).filter(([, k]) => tk.totalMs[k] > 0);
+    const n = g.t.length;
+    const below = new Array(n).fill(0);
+    const layers = used.map(([name, k]) => {
+      const lo = below.slice();
+      const hi = lo.map((v, i) => v + (tk.members[k][i] || 0));
+      for (let i = 0; i < n; i++) below[i] = hi[i];
+      return { label: name, color: g.taskColors[k], values: hi, band: { lo, hi }, bandAlpha: 0.16, raw: tk.members[k] };
+    });
+    const yf = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
     chart(parent, {
       title: "Members per task",
       t: g.t,
-      yFmt: (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1)),
+      yFmt: yf,
       yMin: 0,
       yMax: 12,
-      lines: used.map(([n, k]) => ({ label: n, color: g.taskColors[k], values: tk.members[k] })),
+      lines: layers,
+      body: (i) => layers.slice().reverse()
+        .filter((l) => l.raw[i])
+        .map((l) => `<div><i style="background:${l.color}"></i>${l.label}: ${yf(l.raw[i])}</div>`)
+        .join("") || `<div class="dim">no members</div>`,
     });
   }
 
@@ -395,93 +409,126 @@
     });
   }
 
-  // ---- hold-time PDF -------------------------------------------------------------------------
-  // Probability density of log10(hold time): each bin's share of holds divided by its width in
-  // decades, so the curve doesn't depend on the bin count and its area is 1.
-  function pdfChart(parent, title, groups) {
+  // ---- hold-time PDF / CDF -----------------------------------------------------------------
+  // PDF: probability density of log10(hold time), i.e. each bin's share of holds divided by its
+  // width in decades, so the curve doesn't depend on the bin count and its area is 1.
+  // CDF: share of holds at or below each bin's upper edge.
+  // Charts made by one holdCharts() call share a hover guideline; only the hovered one shows a readout.
+  function holdCharts(parent, groups) {
     // groups: [{label,color,edgesMs,counts}], all on the same log grid (edges may differ in length)
-    const box = document.createElement("div");
-    box.className = "chart wide";
-    box.innerHTML = `<div class="chart-title">${title}</div><div class="plot"><canvas></canvas><div class="labels"></div><div class="readout"></div></div>`;
-    parent.appendChild(box);
-    const plot = box.querySelector(".plot");
-    const canvas = box.querySelector("canvas");
-    const readout = box.querySelector(".readout");
-    const cssW = Math.max(240, Math.floor(plot.clientWidth));
-    const cssH = 220;
-    plot.style.height = cssH + "px";
-    const P = new Pix(canvas, cssW, cssH);
-    const d = P.dpr;
     const edges = groups.reduce((a, g) => (g.edgesMs.length > a.length ? g.edgesMs : a), []);
     const L = edges.map((e) => Math.log10(e));
-    const binDec = edges.length > 1 ? L[1] - L[0] : 1; // bin width in decades
+    const binDec = edges.length > 1 ? L[1] - L[0] : 1;
     let first = Infinity, last = -1;
     for (const g of groups) g.counts.forEach((n, i) => { if (n) { first = Math.min(first, i); last = Math.max(last, i); } });
     if (last < 0) { first = 0; last = 0; }
     first = Math.max(0, first - 1);
     last = Math.min(edges.length - 2, last + 1);
     const totals = groups.map((g) => g.counts.reduce((a, b) => a + b, 0) || 1);
-    const dens = groups.map((g, gi) => edges.slice(0, -1).map((_, i) => (g.counts[i] || 0) / totals[gi] / binDec));
-    const maxD = Math.max(1e-9, ...dens.flat());
-    const Y = makeY(0, maxD * 1.05, false);
-    const x0 = PAD.l * d, x1 = (cssW - PAD.r) * d - 1, y0 = (PAD.t + 8) * d, y1 = (cssH - PAD.b) * d - 1;
+    const nBins = edges.length - 1;
+    const dens = groups.map((g, gi) => Array.from({ length: nBins }, (_, i) => (g.counts[i] || 0) / totals[gi] / binDec));
+    const cum = groups.map((g, gi) => { let c = 0; return Array.from({ length: nBins }, (_, i) => (c += g.counts[i] || 0)); });
     const lo = L[first], hi = L[last + 1];
-    const X = (lg) => x0 + ((lg - lo) / (hi - lo)) * (x1 - x0);
-    const Xbin = (i) => X((L[i] + L[i + 1]) / 2);
-    const Yp = (v) => y1 - Y.f(v) * (y1 - y0);
-    // x ticks at 1-2-5 per decade, thinned to decades when crowded
     const decades = hi - lo;
     const mant = decades > 4 ? [1] : decades > 2 ? [1, 3] : [1, 2, 5];
     const xt = [];
     for (let k = Math.floor(lo); k <= Math.ceil(hi); k++) for (const m of mant) {
       const lg = k + Math.log10(m);
-      if (lg >= lo - 1e-9 && lg <= hi + 1e-9) xt.push({ lg, major: m === 1 });
+      if (lg >= lo - 1e-9 && lg <= hi + 1e-9) xt.push(lg);
     }
-    function draw(hiBin) {
-      P.clear(rgb(T.backgroundprimary));
-      for (const v of Y.ticks) P.hline(x0, x1, Yp(v), pack(rgb(T.well)));
-      for (const t of xt) P.vline(X(t.lg), y0, y1, pack(rgb(T.well)));
-      if (hiBin >= 0) P.vline(Math.round(Xbin(hiBin)), y0, y1, pack(rgb(T.secondary)));
-      groups.forEach((g, gi) => {
-        const c = pack(rgb(g.color));
-        let px = null, py = null;
-        for (let i = first; i <= last; i++) {
-          const x = Math.round(Xbin(i)), y = Math.round(Yp(dens[gi][i]));
-          if (px !== null) P.line(px, py, x, y, c);
-          px = x; py = y;
-        }
-        if (hiBin >= 0) { const x = Math.round(Xbin(hiBin)), y = Math.round(Yp(dens[gi][hiBin])); P.rect(x - 2 * d, y - 2 * d, x + 2 * d, y + 2 * d, c); }
+    const peers = [];
+    const kinds = [
+      {
+        title: "Script hold time PDF",
+        maxY: Math.max(1e-9, ...dens.flat()) * 1.05,
+        yFmt: short,
+        // one point per bin, at its centre
+        pts: (gi) => { const o = []; for (let i = first; i <= last; i++) o.push([(L[i] + L[i + 1]) / 2, dens[gi][i]]); return o; },
+        at: (gi, i) => [(L[i] + L[i + 1]) / 2, dens[gi][i]],
+        head: (i) => `${fmt.ms(edges[i])} – ${fmt.ms(edges[i + 1])}`,
+        row: (g, gi, i) => `${(g.counts[i] || 0).toLocaleString()} holds <span class="dim">(${(((g.counts[i] || 0) / totals[gi]) * 100).toFixed(2)}% · density ${short(dens[gi][i])})</span>`,
+      },
+      {
+        title: "Script hold time CDF",
+        maxY: 1,
+        yFmt: fmt.pct,
+        // one point per bin, at its upper edge, starting from 0 at the left edge
+        pts: (gi) => { const o = [[L[first], first ? cum[gi][first - 1] / totals[gi] : 0]]; for (let i = first; i <= last; i++) o.push([L[i + 1], cum[gi][i] / totals[gi]]); return o; },
+        at: (gi, i) => [L[i + 1], cum[gi][i] / totals[gi]],
+        head: (i) => `≤ ${fmt.ms(edges[i + 1])}`,
+        row: (g, gi, i) => `${((cum[gi][i] / totals[gi]) * 100).toFixed(2)}% <span class="dim">(${cum[gi][i].toLocaleString()} holds)</span>`,
+      },
+    ];
+    for (const k of kinds) {
+      const box = document.createElement("div");
+      box.className = "chart";
+      box.innerHTML = `<div class="chart-title">${k.title}</div><div class="plot"><canvas></canvas><div class="labels"></div><div class="readout"></div></div>`;
+      parent.appendChild(box);
+      const plot = box.querySelector(".plot");
+      const canvas = box.querySelector("canvas");
+      const readout = box.querySelector(".readout");
+      const cssW = Math.max(240, Math.floor(plot.clientWidth));
+      const cssH = 220;
+      plot.style.height = cssH + "px";
+      const P = new Pix(canvas, cssW, cssH);
+      const d = P.dpr;
+      const Y = makeY(0, k.maxY, false);
+      const x0 = PAD.l * d, x1 = (cssW - PAD.r) * d - 1, y0 = (PAD.t + 8) * d, y1 = (cssH - PAD.b) * d - 1;
+      const X = (lg) => x0 + ((lg - lo) / (hi - lo)) * (x1 - x0);
+      const Yp = (v) => y1 - Y.f(v) * (y1 - y0);
+      function draw(hiBin) {
+        P.clear(rgb(T.backgroundprimary));
+        for (const v of Y.ticks) P.hline(x0, x1, Yp(v), pack(rgb(T.well)));
+        for (const lg of xt) P.vline(X(lg), y0, y1, pack(rgb(T.well)));
+        if (hiBin >= 0) P.vline(Math.round(X(k.at(0, hiBin)[0])), y0, y1, pack(rgb(T.secondary)));
+        groups.forEach((g, gi) => {
+          const c = pack(rgb(g.color));
+          let prev = null;
+          for (const [lg, v] of k.pts(gi)) {
+            const pt = [Math.round(X(lg)), Math.round(Yp(v))];
+            if (prev) P.line(prev[0], prev[1], pt[0], pt[1], c);
+            prev = pt;
+          }
+          if (hiBin >= 0) {
+            const [lg, v] = k.at(gi, hiBin);
+            const x = Math.round(X(lg)), y = Math.round(Yp(v));
+            P.rect(x - 2 * d, y - 2 * d, x + 2 * d, y + 2 * d, c);
+          }
+        });
+        P.hline(x0, x1, y1, pack(rgb(T.secondarydark)));
+        P.vline(x0, y0, y1, pack(rgb(T.secondarydark)));
+        P.flush();
+      }
+      draw(-1);
+      let html = "";
+      for (const v of Y.ticks) html += `<span class="yl" style="top:${Yp(v) / d - 7}px;width:${PAD.l - 6}px">${k.yFmt(v)}</span>`;
+      for (const lg of xt) html += `<span class="xl" style="left:${X(lg) / d - 30}px;top:${cssH - PAD.b + 3}px">${fmt.ms(10 ** lg)}</span>`;
+      box.querySelector(".labels").innerHTML = html;
+      if (groups.length > 1) {
+        const lg = document.createElement("div");
+        lg.className = "legend";
+        lg.innerHTML = groups.map((g) => `<span><i style="background:${g.color}"></i>${g.label}</span>`).join("");
+        box.appendChild(lg);
+      }
+      const me = { draw, readout };
+      peers.push(me);
+      const hide = () => { for (const p of peers) { p.draw(-1); p.readout.style.display = "none"; } };
+      canvas.addEventListener("mousemove", (ev) => {
+        const r = canvas.getBoundingClientRect();
+        const mx = (ev.clientX - r.left) * d;
+        if (mx < x0 || mx > x1) return hide();
+        const lg = lo + ((mx - x0) / (x1 - x0)) * (hi - lo);
+        const i = Math.min(last, Math.max(first, Math.floor((lg - L[0]) / binDec)));
+        for (const p of peers) { p.draw(i); if (p !== me) p.readout.style.display = "none"; }
+        readout.innerHTML =
+          `<div class="dim">${k.head(i)}</div>` +
+          groups.map((g, gi) => `<div><i style="background:${g.color}"></i>${groups.length > 1 ? g.label + ": " : ""}${k.row(g, gi, i)}</div>`).join("");
+        readout.style.display = "block";
+        const left = X(k.at(0, i)[0]) / d + 10;
+        readout.style.left = (left + 300 > cssW ? Math.max(0, left - 320) : left) + "px";
       });
-      P.hline(x0, x1, y1, pack(rgb(T.secondarydark)));
-      P.vline(x0, y0, y1, pack(rgb(T.secondarydark)));
-      P.flush();
+      canvas.addEventListener("mouseleave", hide);
     }
-    draw(-1);
-    let html = "";
-    for (const v of Y.ticks) html += `<span class="yl" style="top:${Yp(v) / d - 7}px;width:${PAD.l - 6}px">${short(v)}</span>`;
-    for (const t of xt) html += `<span class="xl" style="left:${X(t.lg) / d - 30}px;top:${cssH - PAD.b + 3}px">${fmt.ms(10 ** t.lg)}</span>`;
-    box.querySelector(".labels").innerHTML = html;
-    if (groups.length > 1) {
-      const lg = document.createElement("div");
-      lg.className = "legend";
-      lg.innerHTML = groups.map((g) => `<span><i style="background:${g.color}"></i>${g.label}</span>`).join("");
-      box.appendChild(lg);
-    }
-    canvas.addEventListener("mousemove", (ev) => {
-      const r = canvas.getBoundingClientRect();
-      const mx = (ev.clientX - r.left) * d;
-      if (mx < x0 || mx > x1) { draw(-1); readout.style.display = "none"; return; }
-      const lg = lo + ((mx - x0) / (x1 - x0)) * (hi - lo);
-      const i = Math.min(last, Math.max(first, Math.floor((lg - L[0]) / binDec)));
-      draw(i);
-      readout.innerHTML =
-        `<div class="dim">${fmt.ms(edges[i])} – ${fmt.ms(edges[i + 1])}</div>` +
-        groups.map((g, gi) => `<div><i style="background:${g.color}"></i>${groups.length > 1 ? g.label + ": " : ""}${(g.counts[i] || 0).toLocaleString()} holds <span class="dim">(${(((g.counts[i] || 0) / totals[gi]) * 100).toFixed(2)}% · density ${short(dens[gi][i])})</span></div>`).join("");
-      readout.style.display = "block";
-      const left = Xbin(i) / d + 10;
-      readout.style.left = (left + 300 > cssW ? left - 320 : left) + "px";
-    });
-    canvas.addEventListener("mouseleave", () => { draw(-1); readout.style.display = "none"; });
   }
 
   // ---- page ---------------------------------------------------------------------------------
@@ -498,9 +545,9 @@
     { key: "clashWinChanceMin", title: "Lowest clash win chance", yFmt: fmt.pct, yMin: 0, yMax: 1 },
   ];
 
-  function section(title, note) {
+  function section(title, note, gridClass) {
     const s = document.createElement("section");
-    s.innerHTML = `<h2>${title}</h2>` + (note ? `<p class="note">${note}</p>` : "") + `<div class="grid"></div>`;
+    s.innerHTML = `<h2>${title}</h2>` + (note ? `<p class="note">${note}</p>` : "") + `<div class="grid ${gridClass || ""}"></div>`;
     document.getElementById("charts").appendChild(s);
     return s.querySelector(".grid");
   }
@@ -516,13 +563,10 @@
     const g1 = section(
       "Over game time",
       (many ? "Lines are the median across seeds; shaded bands are p10–p90. " : "") +
-        "Hover a chart for values.<br><b>Resolution:</b> " +
-        `one sample every ${stepTxt} of game time (${t0.length.toLocaleString()} samples; change with --trace-interval). ` +
-        "The game updates the gang every 2s and territory and power every 20s. " +
-        "Each sample is a snapshot of that moment, and the chart joins samples with straight lines, about one sample per pixel. " +
-        "So anything shorter than the sample interval looks smaller than it was, or doesn't show at all. " +
-        "For example, an ascension resets a member's skills to level 1, but by the next sample they have already trained some of it back, " +
-        "so the skill line won't drop all the way down.",
+        "Hover a chart for values.<br>" +
+        `Sampled every ${stepTxt} of game time (set with --trace-interval). ` +
+        "Anything shorter than that can look smaller than it was or be missed, " +
+        "so an ascension's reset to level 1 usually doesn't show all the way down.",
     );
     for (const c of SERIES_CHARTS) {
       chart(g1, {
@@ -582,8 +626,8 @@
       }
     }
 
-    const gh = section("Script thread holds", "How long the script held the thread each time it was woken, including ns calls. Probability density of hold time on a log axis (per decade, so the area under each curve is 1).");
-    pdfChart(gh, "Script hold time PDF", groups.map((g) => ({ label: g.label, color: g.color, edgesMs: g.histogram.edgesMs, counts: g.histogram.counts })));
+    const gh = section("Script thread holds", "How long the script held the thread each time it was woken, including ns calls. PDF is the probability density per decade of hold time (area 1); CDF is the share of holds at or below each time.", "two");
+    holdCharts(gh, groups.map((g) => ({ label: g.label, color: g.color, edgesMs: g.histogram.edgesMs, counts: g.histogram.counts })));
   }
 
   render();
