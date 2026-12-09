@@ -50,6 +50,32 @@ export function sparkline(t: number[], v: number[], width: number, log = false):
     .join("");
 }
 
+/** Cut a string to a visible width, keeping ANSI colour codes intact. */
+function truncate(s: string, width: number): string {
+  let out = "";
+  let visible = 0;
+  for (let i = 0; i < s.length; ) {
+    if (s[i] === "\x1b") {
+      const m = /^\x1b\[[0-9;?]*[A-Za-z]/.exec(s.slice(i));
+      if (m) {
+        out += m[0];
+        i += m[0].length;
+        continue;
+      }
+    }
+    const cp = s.codePointAt(i)!;
+    const ch = String.fromCodePoint(cp);
+    if (visible >= width) {
+      i += ch.length;
+      continue;
+    }
+    out += ch;
+    visible++;
+    i += ch.length;
+  }
+  return out + "\x1b[0m";
+}
+
 function bar(frac: number, width: number): string {
   const f = Math.max(0, Math.min(1, frac));
   const full = Math.floor(f * width);
@@ -74,7 +100,12 @@ export class LiveView {
 
   start(): void {
     if (!this.enabled) return;
-    if (this.tty) this.out.write("\x1b[?25l");
+    if (this.tty) {
+      this.out.write("\x1b[?25l");
+      // Always give the cursor back, even on Ctrl-C.
+      process.once("exit", () => this.out.write("\x1b[?25h"));
+      process.once("SIGINT", () => process.exit(130));
+    }
     this.timer = setInterval(() => this.draw(), this.tty ? 100 : 1000);
     this.draw();
   }
@@ -89,20 +120,28 @@ export class LiveView {
 
   /** Print a line above the live block (tprint output, deaths, warnings). */
   print(line: string): void {
-    if (this.tty) {
-      this.clear();
-      this.out.write(line + "\n");
-      this.draw();
-    } else {
-      this.out.write(line + "\n");
-    }
+    if (this.tty) this.paint([line]);
+    else this.out.write(line + "\n");
   }
 
-  private clear(): void {
-    if (this.lastLines > 0) {
-      this.out.write(`\x1b[${this.lastLines}A\x1b[0J`);
-      this.lastLines = 0;
-    }
+  /**
+   * Repaint in place with a single write: jump to the top of the old block, overwrite each line
+   * and clear only its leftover tail (\x1b[K), then clear anything below. Nothing is ever blanked
+   * before the new frame is on screen, and the whole frame sits inside a synchronized-output
+   * block (\x1b[?2026h/l) so terminals that support it swap it in atomically. Lines are cut to
+   * the terminal width so wrapping can't throw off the line count.
+   */
+  private paint(above: string[] = []): void {
+    this.record();
+    const cols = process.stderr.columns || 80;
+    const frame = this.states.length === 1 ? this.single(this.states[0]) : this.multi();
+    let out = "\x1b[?2026h";
+    if (this.lastLines > 0) out += `\x1b[${this.lastLines}A\r`;
+    for (const l of above) out += l + "\x1b[K\n"; // scrolls out of the block, so not truncated
+    for (const l of frame) out += truncate(l, cols - 1) + "\x1b[K\n";
+    out += "\x1b[J\x1b[?2026l";
+    this.out.write(out);
+    this.lastLines = frame.length;
   }
 
   private record(): void {
@@ -131,13 +170,10 @@ export class LiveView {
   }
 
   private draw(): void {
-    this.record();
     if (this.tty) {
-      const lines = this.states.length === 1 ? this.single(this.states[0]) : this.multi();
-      this.clear();
-      this.out.write(lines.join("\n") + "\n");
-      this.lastLines = lines.length;
+      this.paint();
     } else {
+      this.record();
       for (const s of this.states) {
         if (s.status !== "running") continue;
         const L = s.live.snapshot();
