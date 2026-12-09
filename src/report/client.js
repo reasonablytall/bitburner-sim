@@ -134,6 +134,8 @@
 
   // ---- generic line chart ---------------------------------------------------------------
   const PAD = { l: 64, r: 12, t: 8, b: 22 };
+  /** Every chart with a game-time x axis, so hover guidelines can be shared. */
+  let TIME_CHARTS = [];
 
   function chart(parent, opts) {
     // opts: { title, height, t:[], lines:[{label,color,values,band?:{lo,hi}}], log, yFmt, yMin, yMax }
@@ -222,30 +224,48 @@
       box.appendChild(lg);
     }
 
-    // Hover: crisp crosshair plus a readout of every line at the nearest sample.
+    // Hover: every time chart draws a crisp guideline at the same game time; only the chart under
+    // the mouse shows the readout.
     const cross = pack(rgb(T.secondary));
+    function nearest(tt) {
+      let i = 0, best = Infinity;
+      for (let k = 0; k < ts.length; k++) { const dd = Math.abs(ts[k] - tt); if (dd < best) { best = dd; i = k; } }
+      return i;
+    }
+    const self = {
+      guide(tt, hovered) {
+        P.buf.set(base);
+        if (tt === null || !ts.length || tt > tMax) {
+          P.flush();
+          readout.style.display = "none";
+          return;
+        }
+        const i = nearest(tt);
+        P.vline(Math.round(X(ts[i])), y0, y1, cross);
+        P.flush();
+        if (!hovered) {
+          readout.style.display = "none";
+          return;
+        }
+        const rows = opts.lines
+          .filter((l) => l.values[i] !== null && l.values[i] !== undefined)
+          .map((l) => `<div><i style="background:${l.color}"></i>${l.label}: ${yf(l.values[i])}${l.band && l.band.lo[i] !== null ? ` <span class="dim">[${yf(l.band.lo[i])} – ${yf(l.band.hi[i])}]</span>` : ""}</div>`);
+        readout.innerHTML = `<div class="dim">${dur(ts[i])}</div>` + rows.join("");
+        readout.style.display = "block";
+        const left = X(ts[i]) / d + 10;
+        readout.style.left = (left + 180 > cssW ? left - 200 : left) + "px";
+      },
+    };
+    TIME_CHARTS.push(self);
     canvas.addEventListener("mousemove", (ev) => {
       const r = canvas.getBoundingClientRect();
       const mx = (ev.clientX - r.left) * d;
       if (mx < x0 || mx > x1 || !ts.length) return;
       const tt = ((mx - x0) / (x1 - x0)) * tMax;
-      let i = 0, best = Infinity;
-      for (let k = 0; k < ts.length; k++) { const dd = Math.abs(ts[k] - tt); if (dd < best) { best = dd; i = k; } }
-      P.buf.set(base);
-      P.vline(Math.round(X(ts[i])), y0, y1, cross);
-      P.flush();
-      const rows = opts.lines
-        .filter((l) => l.values[i] !== null && l.values[i] !== undefined)
-        .map((l) => `<div><i style="background:${l.color}"></i>${l.label}: ${yf(l.values[i])}${l.band && l.band.lo[i] !== null ? ` <span class="dim">[${yf(l.band.lo[i])} – ${yf(l.band.hi[i])}]</span>` : ""}</div>`);
-      readout.innerHTML = `<div class="dim">${dur(ts[i])}</div>` + rows.join("");
-      readout.style.display = "block";
-      const left = X(ts[i]) / d + 10;
-      readout.style.left = (left + 180 > cssW ? left - 200 : left) + "px";
+      for (const c of TIME_CHARTS) c.guide(tt, c === self);
     });
     canvas.addEventListener("mouseleave", () => {
-      P.buf.set(base);
-      P.flush();
-      readout.style.display = "none";
+      for (const c of TIME_CHARTS) c.guide(null, false);
     });
   }
 
@@ -320,6 +340,7 @@
 
   function render() {
     document.getElementById("charts").innerHTML = "";
+    TIME_CHARTS = [];
     const groups = DATA.groups;
     const many = groups.some((g) => g.bands);
     const g1 = section(
