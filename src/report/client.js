@@ -308,7 +308,7 @@
       const lo = below.slice();
       const hi = lo.map((v, i) => v + (tk.members[k][i] || 0));
       for (let i = 0; i < n; i++) below[i] = hi[i];
-      return { label: name, color: g.taskColors[k], values: hi, band: { lo, hi }, bandAlpha: 0.16, raw: tk.members[k] };
+      return { label: name, color: g.taskColors[k], values: hi, band: { lo, hi }, bandAlpha: 0.1, raw: tk.members[k] };
     });
     const yf = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
     chart(parent, {
