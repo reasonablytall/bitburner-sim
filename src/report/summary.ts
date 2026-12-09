@@ -20,7 +20,7 @@ function ms(v: number | null): string {
 
 export function header(r: RunResult): string {
   return (
-    `bitburner-sim · game ${r.game.version} (${r.game.commit}) · scenario ${r.scenario} · seed ${r.seed}\n` +
+    `bitburner-sim · game ${r.game.version} (${r.game.commit}) · scenario ${r.scenario} · seed ${r.seed} · territory tick phase ${r.territoryTickPhase}\n` +
     `script ${path.relative(process.cwd(), r.script.entry)} (sha ${r.script.hash}) · simulated ${formatDuration(r.simulatedMs)} in ${formatDuration(r.wallMs)}`
   );
 }
@@ -42,7 +42,7 @@ function scriptThreadRows(r: RunResult): Row[] {
   const t = r.scriptThread;
   return [
     ["script wakes", t.holds.toLocaleString()],
-    ["thread held", `${t.totalMs.toFixed(1)}ms total (${formatPercent(t.shareOfWall)} of wall time)`],
+    ["thread held", `${t.totalMs.toFixed(1)}ms total, including ns calls (${formatPercent(t.shareOfWall)} of wall time)`],
     ["per wake", `mean ${t.meanMs.toFixed(3)}ms · p50 ${t.p50Ms.toFixed(3)} · p95 ${t.p95Ms.toFixed(3)} · p99 ${t.p99Ms.toFixed(3)}`],
     ["longest hold", `${t.maxMs.toFixed(2)}ms at game time ${formatDuration(t.maxAtGameMs)}`],
     ["holds > 200ms", `${t.over200ms}${t.over200ms ? "  (each would stall at least one game cycle in the real game)" : ""}`],
@@ -65,7 +65,7 @@ export function single(r: RunResult): string {
         ["equipment spent", formatMoney(f.gangExpenses)],
         ["money at end", formatMoney(f.money)],
         ["faction rep", formatShort(f.rep)],
-        ["wanted penalty", `avg ${formatPercent(h.wantedPenaltyAvg, 2)}`, `min ${formatPercent(h.wantedPenaltyMin, 2)} · below 90% for ${formatDuration(h.timeBelow90Ms)}`],
+        ["wanted penalty", `avg -${formatPercent(h.wantedPenaltyAvg, 2)}`, `worst -${formatPercent(h.wantedPenaltyMax, 2)} · over 10% for ${formatDuration(h.timeAbove10Ms)}`],
         ["deaths / ascensions", `${h.deaths} / ${h.ascensions}`],
         ["clashes won / lost", `${h.clashesWon.toLocaleString()} / ${h.clashesLost.toLocaleString()}`],
       ],
@@ -96,6 +96,7 @@ export interface Metric {
   fmt: (v: number) => string;
   better: "higher" | "lower";
   diff: "percent" | "absolute";
+  fmtDiff?: (v: number) => string;
 }
 
 export const METRICS: Metric[] = [
@@ -108,7 +109,7 @@ export const METRICS: Metric[] = [
   { label: "members", get: (r) => r.final.members, fmt: (v) => String(Math.round(v)), better: "higher", diff: "absolute" },
   { label: "12 members at", get: (r) => r.milestones.maxMembers, fmt: formatDuration, better: "lower", diff: "absolute" },
   { label: "50% territory at", get: (r) => r.milestones.territory["50%"], fmt: formatDuration, better: "lower", diff: "absolute" },
-  { label: "wanted penalty avg", get: (r) => r.health.wantedPenaltyAvg, fmt: (v) => formatPercent(v, 2), better: "higher", diff: "absolute" },
+  { label: "wanted penalty avg", get: (r) => r.health.wantedPenaltyAvg, fmt: (v) => "-" + formatPercent(v, 2), fmtDiff: (v) => formatPercent(v, 2), better: "lower", diff: "absolute" },
   { label: "deaths", get: (r) => r.health.deaths, fmt: (v) => formatShort(v), better: "lower", diff: "absolute" },
   { label: "equipment spent", get: (r) => r.final.gangExpenses, fmt: formatMoney, better: "lower", diff: "percent" },
   { label: "script busy (total)", get: (r) => r.scriptThread.totalMs, fmt: (v) => `${v.toFixed(0)}ms`, better: "lower", diff: "percent" },
@@ -166,7 +167,7 @@ export function compare(a: RunResult[], b: RunResult[], labelA: string, labelB: 
       const delta = db.median - da.median;
       if (m.diff === "percent" && da.median !== 0) diff = `${delta >= 0 ? "+" : ""}${((delta / Math.abs(da.median)) * 100).toFixed(1)}%`;
       else if (m.label.endsWith(" at")) diff = `${delta >= 0 ? "+" : "-"}${formatDuration(Math.abs(delta))}`;
-      else diff = `${delta >= 0 ? "+" : "-"}${m.fmt(Math.abs(delta))}`;
+      else diff = `${delta >= 0 ? "+" : "-"}${(m.fmtDiff ?? m.fmt)(Math.abs(delta))}`;
       const better = m.better === "higher" ? delta > 0 : delta < 0;
       if (Math.abs(delta) > 1e-12) diff += better ? "  ▲" : "  ▼";
     }

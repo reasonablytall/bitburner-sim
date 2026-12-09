@@ -47,6 +47,7 @@ export type EndReason = "duration" | "until" | "script-exit" | "script-error";
 export interface RunResult {
   seed: string;
   scenario: string;
+  territoryTickPhase: number;
   script: { entry: string; hash: string; files: string[]; args: (string | number | boolean)[] };
   game: { version: string; commit: string };
   simulatedMs: number;
@@ -72,9 +73,10 @@ export interface RunResult {
   };
   milestones: Milestones;
   health: {
+    /** Wanted level penalty as the game shows it: the fraction of respect and money lost (0 = none). */
     wantedPenaltyAvg: number;
-    wantedPenaltyMin: number;
-    timeBelow90Ms: number;
+    wantedPenaltyMax: number;
+    timeAbove10Ms: number;
     deaths: number;
     deathLog: { gameMs: number; member: string }[];
     ascensions: number;
@@ -176,8 +178,9 @@ export class Simulation {
   private clashesWon = 0;
   private clashesLost = 0;
   private penaltyWeighted = 0;
-  private penaltyMin = 1;
-  private timeBelow90 = 0;
+  private territoryTickPhase = 0;
+  private penaltyMax = 0;
+  private timeAbove10 = 0;
   private lastSampleAt = 0;
   private warned = new Set<string>();
 
@@ -215,6 +218,14 @@ export class Simulation {
     gang.territoryWarfareEngaged = s.gang.territoryWarfareEngaged ?? false;
     gang.territoryClashChance = s.gang.territoryClashChance ?? 0;
     gang.storedCycles = Math.floor((s.gang.bonusTimeMs ?? 0) / MS_PER_CYCLE);
+    // Where the 100-cycle territory/power clock stands when the script starts. Drawn from its own
+    // seeded stream so it doesn't shift the game's rolls.
+    const phase = s.gang.territoryTickPhase ?? Math.floor(createRng(this.opts.seed, "setup")() * 100);
+    if (!(phase >= 0 && phase < G.GangConstants.CyclesPerTerritoryAndPowerUpdate)) {
+      throw new Error(`scenario gang.territoryTickPhase must be 0-99, got ${phase}`);
+    }
+    gang.storedTerritoryAndPowerCycles = Math.floor(phase);
+    this.territoryTickPhase = Math.floor(phase);
     gang.notifyMemberDeath = true;
     for (const spec of s.gang.members) {
       const m = new G.GangMember(spec.name);
@@ -468,11 +479,13 @@ export class Simulation {
   private sample(): void {
     const g = this.gang;
     const v = this.values();
-    const penalty = g.getWantedPenalty();
+    // getWantedPenalty() is the multiplier on gains (1 = no penalty). Report it the way the game's
+    // UI does ("Wanted Level Penalty: -X%"), as the fraction lost.
+    const penalty = 1 - g.getWantedPenalty();
     const dt = this.now - this.lastSampleAt;
     this.penaltyWeighted += penalty * dt;
-    if (penalty < 0.9) this.timeBelow90 += dt;
-    this.penaltyMin = Math.min(this.penaltyMin, penalty);
+    if (penalty > 0.1) this.timeAbove10 += dt;
+    this.penaltyMax = Math.max(this.penaltyMax, penalty);
     this.lastSampleAt = this.now;
 
     const ms = this.milestones;
@@ -645,6 +658,7 @@ export class Simulation {
     return {
       seed: o.seed,
       scenario: o.scenario.name,
+      territoryTickPhase: this.territoryTickPhase,
       script: { entry: o.script.entry, hash: o.script.hash, files: o.script.files, args: o.args },
       game: meta,
       simulatedMs: this.now,
@@ -660,7 +674,7 @@ export class Simulation {
         power: v.power,
         money: v.money,
         wanted: v.wanted,
-        wantedPenalty: g.getWantedPenalty(),
+        wantedPenalty: 1 - g.getWantedPenalty(),
         rep: v.rep,
         gangIncome: G.Player.ledger.gangIncome,
         gangExpenses: G.Player.ledger.gangExpenses,
@@ -670,9 +684,9 @@ export class Simulation {
       },
       milestones: this.milestones,
       health: {
-        wantedPenaltyAvg: this.now > 0 ? this.penaltyWeighted / this.now : g.getWantedPenalty(),
-        wantedPenaltyMin: this.penaltyMin,
-        timeBelow90Ms: this.timeBelow90,
+        wantedPenaltyAvg: this.now > 0 ? this.penaltyWeighted / this.now : 1 - g.getWantedPenalty(),
+        wantedPenaltyMax: this.penaltyMax,
+        timeAbove10Ms: this.timeAbove10,
         deaths: this.deaths.length,
         deathLog: this.deaths,
         ascensions: this.ascensions,

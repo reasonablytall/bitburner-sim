@@ -107,3 +107,15 @@ test("scenario presets list and export", () => {
   const s = JSON.parse(execFileSync(process.execPath, [bin, "gang", "scenario", "--preset", "fresh-nitesec"], { encoding: "utf8" }));
   assert.equal(s.faction, "NiteSec");
 });
+
+test("territory tick phase is seeded, can be pinned, and power grows from Territory Warfare members", () => {
+  const args = ["gang", "run", fx("warfare-task.js"), "--duration", "10m"];
+  const phases = new Set(["1", "2", "3", "4"].map((s) => json([...args, "--seed", s]).data.runs[0].result.territoryTickPhase));
+  assert.ok(phases.size > 1, "phase should vary with the seed");
+  const scen = path.join(tmp, "phase.json");
+  fs.writeFileSync(scen, JSON.stringify({ gang: { territoryTickPhase: 42 } }));
+  const r = json([...args, "--scenario", scen]).data.runs[0].result;
+  assert.equal(r.territoryTickPhase, 42);
+  assert.ok(r.final.power > 1, `power should grow, got ${r.final.power}`);
+  assert.ok(r.final.wantedPenalty >= 0 && r.final.wantedPenalty < 1);
+});

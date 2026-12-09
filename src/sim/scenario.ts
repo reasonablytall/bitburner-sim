@@ -34,6 +34,12 @@ export interface Scenario {
     territoryClashChance?: number;
     /** Stored bonus time, in ms. */
     bonusTimeMs?: number;
+    /**
+     * Game cycles already counted toward the next territory/power update (0-99; one update per 100
+     * cycles). In a real game this phase is arbitrary relative to when a script starts, so by default
+     * it is drawn from the seed rather than always 0.
+     */
+    territoryTickPhase?: number;
     members: MemberSpec[];
   };
   /** Power and territory for every gang, or "default" for the game's fresh start. */
@@ -162,7 +168,8 @@ export function scenarioFromSave(file: string): Scenario {
       wanted: Number(gang.wanted),
       territoryWarfareEngaged: Boolean(gang.territoryWarfareEngaged),
       territoryClashChance: Number(gang.territoryClashChance ?? 0),
-      bonusTimeMs: 0,
+      bonusTimeMs: Number(gang.storedCycles ?? 0) * 200,
+      territoryTickPhase: Number(gang.storedTerritoryAndPowerCycles ?? 0) % 100,
       members,
     },
     otherGangs: allGangs,

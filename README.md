@@ -10,26 +10,26 @@ Only **gangs** are simulated so far. Hacking and other mechanics are planned.
 ```
 $ bitburner-sim gang run examples/warfare-gang.js --duration 24h
 
-bitburner-sim · game 3.1.0 (4fc57dde1) · scenario fresh · seed 1
-script examples/warfare-gang.js (sha 9cdbd46) · simulated 24h00m in 8.6s
+bitburner-sim · game 3.1.0 (4fc57dde1) · scenario fresh · seed 1 · territory tick phase 89
+script examples/warfare-gang.js (sha 9cdbd46) · simulated 24h00m in 7.6s
 
                       final         milestones
 members               12            12 @ 6h36m
-respect               807.26m       +149.81k/s at end
-territory             76.8%         25% 17h37m · 50% 21h12m · 75% 23h49m · 100% not reached
-power                 27.73k        warfare on @ 10h49m
-gang income           $19.93t       $3.75b/s at end
-equipment spent       $348.64b
-money at end          $19.58t
-faction rep           14.80m
-wanted penalty        avg 88.99%    min 0.03% · below 90% for 3h06m
+respect               808.63m       +150.15k/s at end
+territory             76.8%         25% 17h37m · 50% 21h11m · 75% 23h49m · 100% not reached
+power                 27.72k        warfare on @ 10h49m
+gang income           $19.97t       $3.76b/s at end
+equipment spent       $348.69b
+money at end          $19.62t
+faction rep           14.82m
+wanted penalty        avg -11.01%   worst -99.97% · over 10% for 3h06m
 deaths / ascensions   0 / 71
 clashes won / lost    3,772 / 809
 
 script wakes    43,201
-thread held     8149.1ms total (94.9% of wall time)
-per wake        mean 0.189ms · p50 0.178 · p95 0.440 · p99 0.619
-longest hold    6.12ms at game time 6h25m
+thread held     7184.2ms total, including ns calls (94.5% of wall time)
+per wake        mean 0.166ms · p50 0.149 · p95 0.386 · p99 0.564
+longest hold    7.87ms at game time 6h30m
 holds > 200ms   0
 
 API calls: gang.getEquipmentCost 4,720,870 · getPlayer 4,720,870 · ...
@@ -87,7 +87,7 @@ While a run is going, a status block redraws in place on stderr:
 bitburner-sim gang run dist/gang.js · scenario fresh · seed 1
 █████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 48.5%
 game time 11h38m / 24h00m   speed 8.84kx   wall 4.7s
-members   12 / 12   respect 3.36m (+749.57/s)   wanted penalty 97.52%
+members   12 / 12   respect 3.36m (+749.57/s)   wanted penalty -2.48%
 territory 15.0%   power 166.66   min clash win 57.5%   warfare on   deaths 0
 money     $32.07b   gang income $5.13m/s   faction rep 126.83k
 script    20,954 wakes · busy 4.5s (95.8% of wall) · max 3.5ms @ 6h50m · ○ waiting
@@ -104,8 +104,10 @@ your script holds the thread: from the moment it's woken (by `nextUpdate`, `slee
 until it's waiting again. This includes the time spent inside `ns` calls, as in the game.
 
 - **script wakes**: how many times the script was resumed.
-- **thread held**: total real time spent in your code, and its share of the run's wall time. The
-  rest is the simulator itself.
+- **thread held**: total real time spent in your code, including the `ns` calls it makes, and its
+  share of the run's wall time. The rest is the simulator itself, which is cheap, so a script that
+  makes many `ns` calls per update will show a share close to 100%. The game's own `ns` wrapper does
+  more work per call (RAM checks, logging), so treat these times as a lower bound for the real game.
 - **per wake**: mean and percentiles of each hold.
 - **longest hold**: the worst one, and when it happened in game time.
 - **holds > 200ms**: holds longer than one game cycle. In the real game, each of these delays the
@@ -142,6 +144,14 @@ For anything else, write a JSON file. Leave out any field to keep the `fresh` va
   }
 }
 ```
+
+`gang.territoryTickPhase` (0-99) is how many game cycles have already counted toward the next
+territory and power update when the run starts. That update happens every 100 cycles (20s). In a
+real game the phase is arbitrary relative to when your script starts, so by default each seed picks
+one at random; set it to pin it. The run header prints the phase that was used.
+
+The wanted level penalty is reported the way the game's UI shows it: the share of respect and money
+gains lost to wanted level, so `-0.01%` means almost nothing is lost.
 
 `incomePerSec` is flat income from everything that isn't the gang (hacking etc.). It matters because
 gang scripts usually spend `getPlayer().money` on equipment. `bitnode.gangSoftcap` overrides that

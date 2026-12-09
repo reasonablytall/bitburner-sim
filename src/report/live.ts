@@ -110,7 +110,7 @@ export class LiveView {
       c.bold(this.header),
       `${c.cyan(bar(frac, width))} ${formatPercent(frac)} ${status}`,
       `${c.dim("game time")} ${formatDuration(L.gameTimeMs)} / ${formatDuration(L.durationMs)}   ${c.dim("speed")} ${formatShort(Math.round(speed))}x   ${c.dim("wall")} ${formatDuration(wall)}`,
-      `${c.dim("members  ")} ${L.members} / ${L.maxMembers}   ${c.dim("respect")} ${formatShort(L.respect)} (+${formatShort(L.respectRate)}/s)   ${c.dim("wanted penalty")} ${formatPercent(L.wantedPenalty, 2)}`,
+      `${c.dim("members  ")} ${L.members} / ${L.maxMembers}   ${c.dim("respect")} ${formatShort(L.respect)} (+${formatShort(L.respectRate)}/s)   ${c.dim("wanted penalty")} -${formatPercent(L.wantedPenalty, 2)}`,
       `${c.dim("territory")} ${formatPercent(L.territory)}   ${c.dim("power")} ${formatShort(L.power)}   ${c.dim("min clash win")} ${formatPercent(L.clashWinChanceMin)}   ${c.dim("warfare")} ${L.warfare ? c.yellow("on") : "off"}   ${c.dim("deaths")} ${L.deaths}`,
       `${c.dim("money    ")} ${formatMoney(L.money)}   ${c.dim("gang income")} ${formatMoney(L.gangIncomeRate)}/s   ${c.dim("faction rep")} ${formatShort(L.rep)}`,
       this.scriptLine(L, wall),
