@@ -59,7 +59,7 @@ export function single(r: RunResult): string {
       [
         ["members", String(f.members), m.maxMembers !== null ? `12 @ ${ms(m.maxMembers)}` : "12 not reached"],
         ["respect", formatShort(f.respect), `+${formatShort(f.respectRatePerSec)}/s at end`],
-        ["territory", formatPercent(f.territory), Object.entries(m.territory).map(([k, v]) => `${k} ${ms(v)}`).join(" · ")],
+        ["territory", formatPercent(f.territory), Object.entries(m.territory).map(([k, v]) => (v === null ? `${k} not reached` : `${k} @ ${ms(v)}`)).join(" · ")],
         ["power", formatShort(f.power), m.warfareEngaged !== null ? `warfare on @ ${ms(m.warfareEngaged)}` : "warfare never on"],
         ["gang income", formatMoney(f.gangIncome), `${formatMoney(f.incomeRatePerSec)}/s at end`],
         ["equipment spent", formatMoney(f.gangExpenses)],

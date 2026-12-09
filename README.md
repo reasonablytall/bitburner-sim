@@ -16,7 +16,7 @@ script examples/warfare-gang.js (sha 9cdbd46) · simulated 24h00m in 7.6s
                       final         milestones
 members               12            12 @ 6h36m
 respect               808.63m       +150.15k/s at end
-territory             76.8%         25% 17h37m · 50% 21h11m · 75% 23h49m · 100% not reached
+territory             76.8%         25% @ 17h37m · 50% @ 21h11m · 75% @ 23h49m · 100% not reached
 power                 27.72k        warfare on @ 10h49m
 gang income           $19.97t       $3.76b/s at end
 equipment spent       $348.69b
