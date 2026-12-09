@@ -105,7 +105,7 @@ While a run is going, a status block redraws in place on stderr:
 ```
 bitburner-sim gang run examples/warfare-gang.js · scenario fresh · seed 1
 ██████████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░ 57.1%
-game time 13h42m / 24h00m   speed 8.61kx   wall 5.7s
+game time 13h42m / 24h00m   speed 8,610x   wall 5.7s
 members 12 / 12   deaths 0   warfare on   min clash win 55.7%
 respect        9.93m (+1.18k/s)          ▁▁▁▁▁▁▁▁▃▃▄▅▆▆▆▇▇▇▇▇▇▇▇▇▇███████████████
 wanted penalty -0.89%                    ▄▄▄███▇▇▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁
