@@ -1,0 +1,231 @@
+# bitburner-sim
+
+Run your [Bitburner](https://github.com/bitburner-official/bitburner-src) scripts against a
+deterministic, time-accelerated simulation of the game, and get numbers back. Use it to see how a
+strategy performs over a day of game time in a few seconds, or to compare two versions of a script
+on identical random rolls.
+
+Only **gangs** are simulated so far. Hacking and other mechanics are planned.
+
+```
+$ bitburner-sim gang run examples/warfare-gang.js --duration 24h
+
+bitburner-sim · game 3.1.0 (4fc57dde1) · scenario fresh · seed 1
+script examples/warfare-gang.js (sha 9cdbd46) · simulated 24h00m in 8.6s
+
+                      final         milestones
+members               12            12 @ 6h36m
+respect               807.26m       +149.81k/s at end
+territory             76.8%         25% 17h37m · 50% 21h12m · 75% 23h49m · 100% not reached
+power                 27.73k        warfare on @ 10h49m
+gang income           $19.93t       $3.75b/s at end
+equipment spent       $348.64b
+money at end          $19.58t
+faction rep           14.80m
+wanted penalty        avg 88.99%    min 0.03% · below 90% for 3h06m
+deaths / ascensions   0 / 71
+clashes won / lost    3,772 / 809
+
+script wakes    43,201
+thread held     8149.1ms total (94.9% of wall time)
+per wake        mean 0.189ms · p50 0.178 · p95 0.440 · p99 0.619
+longest hold    6.12ms at game time 6h25m
+holds > 200ms   0
+
+API calls: gang.getEquipmentCost 4,720,870 · getPlayer 4,720,870 · ...
+Not simulated: none
+```
+
+## Install
+
+Requires Node 20 or later.
+
+```sh
+git clone <this repo> bitburner-sim
+cd bitburner-sim
+npm install          # also builds dist/
+npm link             # optional: puts `bitburner-sim` on your PATH
+```
+
+Without `npm link`, run it as `node /path/to/bitburner-sim/bin/bitburner-sim.js ...`.
+
+## Usage
+
+```sh
+# Run a script for 24 game hours from a fresh gang
+bitburner-sim gang run dist/gang.js --duration 24h
+
+# TypeScript works directly. --root is what "/lib/util.js"-style imports resolve against
+bitburner-sim gang run src/gang.ts --root src
+
+# Stop as soon as a goal is reached
+bitburner-sim gang run dist/gang.js --duration 3d --until territory>=1
+
+# 20 seeds in parallel, reported as median and p10/p90
+bitburner-sim gang run dist/gang.js --seeds 20
+
+# Compare two scripts on the same seeds
+bitburner-sim gang compare dist/gang-old.js dist/gang.js --seeds 20
+
+# Keep the script's log and a time series for plotting
+bitburner-sim gang run dist/gang.js --log out/gang.log --trace out/gang.csv --trace-interval 5m
+
+# Full results as JSON
+bitburner-sim gang run dist/gang.js --json out/result.json
+
+# Script arguments go after --
+bitburner-sim gang run dist/gang.js -- --aggressive 5
+```
+
+Run `bitburner-sim --help` for every option.
+
+### Live progress
+
+While a run is going, a status block redraws in place on stderr:
+
+```
+bitburner-sim gang run dist/gang.js · scenario fresh · seed 1
+█████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 48.5%
+game time 11h38m / 24h00m   speed 8.84kx   wall 4.7s
+members   12 / 12   respect 3.36m (+749.57/s)   wanted penalty 97.52%
+territory 15.0%   power 166.66   min clash win 57.5%   warfare on   deaths 0
+money     $32.07b   gang income $5.13m/s   faction rep 126.83k
+script    20,954 wakes · busy 4.5s (95.8% of wall) · max 3.5ms @ 6h50m · ○ waiting
+```
+
+`ns.tprint` output, member deaths and warnings print above it with their game time. With several
+seeds you get one line per run. When stderr isn't a terminal, a progress line prints every 10%.
+`--no-live` turns this off.
+
+### Script thread stats
+
+Bitburner runs scripts on the same thread as the game. The harness measures every stretch of time
+your script holds the thread: from the moment it's woken (by `nextUpdate`, `sleep` or a timer)
+until it's waiting again. This includes the time spent inside `ns` calls, as in the game.
+
+- **script wakes**: how many times the script was resumed.
+- **thread held**: total real time spent in your code, and its share of the run's wall time. The
+  rest is the simulator itself.
+- **per wake**: mean and percentiles of each hold.
+- **longest hold**: the worst one, and when it happened in game time.
+- **holds > 200ms**: holds longer than one game cycle. In the real game, each of these delays the
+  game by at least one cycle.
+
+These are real wall-clock measurements, so they vary a little between runs and machines. Everything
+else is deterministic. A script that never yields (a loop with no `await`) is stopped after
+`--hang-timeout` (default 10s) and the run fails.
+
+### Scenarios
+
+A scenario is the starting state. `bitburner-sim gang scenarios` lists the presets:
+
+| preset          | what it is                                                       |
+| --------------- | ---------------------------------------------------------------- |
+| `fresh`         | New Slum Snakes gang in BitNode 2, no members, $1b, no other income (default) |
+| `fresh-broke`   | Same, with $0                                                    |
+| `fresh-income`  | Same, plus $1m/s from outside the gang                           |
+| `fresh-nitesec` | New NiteSec hacking gang                                         |
+
+For anything else, write a JSON file. Leave out any field to keep the `fresh` value:
+
+```json
+{
+  "name": "mid-run",
+  "faction": "Slum Snakes",
+  "bitnode": { "n": 2, "level": 1 },
+  "player": { "money": 5e10, "incomePerSec": 2e6, "factionFavor": 50, "factionRepMult": 1.2, "formulas": true },
+  "gang": {
+    "respect": 1e6,
+    "wanted": 1,
+    "bonusTimeMs": 0,
+    "members": [{ "name": "a", "task": "Train Combat", "str_exp": 5e4, "str_asc_points": 2e4 }]
+  }
+}
+```
+
+`incomePerSec` is flat income from everything that isn't the gang (hacking etc.). It matters because
+gang scripts usually spend `getPlayer().money` on equipment. `bitnode.gangSoftcap` overrides that
+multiplier directly.
+
+To start from where your real game is, export your save (Options › Export game) and run:
+
+```sh
+bitburner-sim gang scenario --from-save bitburnerSave.json.gz -o my-gang.json
+bitburner-sim gang run dist/gang.js --scenario my-gang.json
+```
+
+### What the script can call
+
+| API | Behaviour |
+| --- | --- |
+| `ns.gang.*` | The game's own implementation (every function) |
+| `ns.formulas.gang.*` | The game's formulas (needs `formulas: true` in the scenario, the default) |
+| `ns.sleep`, `ns.asleep` | Virtual time, with the game's concurrency check |
+| `ns.getPlayer()`, `ns.getServerMoneyAvailable("home")` | Money and karma are real. Other fields are placeholders |
+| `ns.print`, `printf`, `tprint`, `tprintf`, `disableLog`, `enableLog`, `isLogEnabled`, `clearLog`, `getScriptLogs` | Logging, with game-time timestamps in `--log` |
+| `ns.format.*`, `ns.args`, `ns.exit`, `ns.atExit`, `ns.getScriptName`, `ns.getHostname`, `ns.fileExists("Formulas.exe")` | As in the game |
+| `ns.ui.*` | Accepted and ignored |
+| anything else | Throws `NotSimulated`. Use `--lenient` to warn and return `undefined` instead |
+
+Inside the script, `Math.random`, `Date`, `performance.now`, `setTimeout` and `setInterval` all run
+on the simulation's clock and seed. `React` is a stub that renders nothing.
+
+## How it works
+
+- **Real game code.** `scripts/build-game.mjs` compiles the gang code (`src/Gang/*`,
+  `NetscriptFunctions/Gang.ts`, the BitNode multipliers and a few helpers, 39 files in all) from a
+  pinned bitburner-src commit into `game/generated/game.js`. A few of its imports (the global
+  Player, factions, dialog boxes, save/load plumbing) are redirected to small stand-ins in
+  `game/stubs/`. The formulas, tasks, equipment, territory and clash logic are the game's, unchanged.
+- **Virtual clock.** The game runs in 200ms cycles, processes the gang every 10 cycles (2s), and
+  updates territory and power every 100 cycles. The simulator jumps straight from one event to the
+  next (a gang update, or a timer your script is waiting on), so a day of game time takes seconds.
+  Your script's own CPU time doesn't advance game time; the thread stats above report it instead.
+- **Determinism.** Every `Math.random()` in the game code draws from a seeded generator, and your
+  script gets a separate seeded stream. Because the streams are separate, a script change that uses
+  extra random numbers doesn't change the game's rolls. Two scripts compared on the same seed face
+  the same NPC gangs.
+- **Isolation.** Each run happens in its own worker thread, with the script inside a `node:vm`
+  context. Runs share a buffer of live stats with the CLI, which draws progress from it and
+  watches for scripts that hang.
+
+### Fidelity check
+
+`npm run fidelity` boots the complete game in bitburner-src's own Jest environment and runs a
+scripted 5,000-tick gang scenario against it. The scenario covers recruiting, all task types,
+equipment, ascension, territory warfare, bonus time and member deaths. It runs the same scenario
+against the generated bundle and requires every snapshot to match exactly. It needs a full
+bitburner-src checkout with `npm ci` already run:
+
+```sh
+npm run fetch-game                     # clones the pinned commit into vendor/bitburner-src
+(cd vendor/bitburner-src && npm ci)
+npm run fidelity
+```
+
+### Updating to a new game version
+
+Edit `game/game.lock.json`, then run `npm run fetch-game`, `npm run build:game` and
+`npm run fidelity`. If the game's gang code starts importing something new, the build lists every
+game file it pulled in, which shows where a new stub is needed.
+
+## Development
+
+```sh
+npm install
+npm test            # builds, then runs the CLI test suite
+npm run typecheck
+```
+
+## AI disclosure
+
+This project was designed and written with substantial help from an AI coding assistant (Claude, by
+Anthropic). The design, the code, the tests and this README were largely produced by the assistant,
+then reviewed and directed by the maintainer. The simulated game logic itself is not AI-written: it
+is Bitburner's own source, compiled unchanged (see NOTICE). The fidelity check above is what keeps
+the stand-ins honest. Please report anything that behaves differently from the real game.
+
+## License
+
+The harness is MIT licensed (see `LICENSE`). `game/generated/game.js` contains code compiled from
+Bitburner, which is licensed under Apache 2.0 with the Commons Clause (see `NOTICE`).
