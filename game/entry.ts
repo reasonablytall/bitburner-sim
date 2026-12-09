@@ -8,7 +8,7 @@ export { GangConstants } from "bbsrc:Gang/data/Constants";
 export * as GangFormulas from "bbsrc:Gang/formulas/formulas";
 export { NetscriptGang } from "bbsrc:NetscriptFunctions/Gang";
 export { getBitNodeMultipliers } from "bbsrc:BitNode/BitNode";
-export { replaceCurrentNodeMults, BitNodeMultipliers } from "bbsrc:BitNode/BitNodeMultipliers";
+export { replaceCurrentNodeMults, BitNodeMultipliers, currentNodeMults } from "bbsrc:BitNode/BitNodeMultipliers";
 export { calculateSkill } from "bbsrc:PersonObjects/formulas/skill";
 export { CONSTANTS } from "bbsrc:Constants";
 export { FactionName, GangTaskNameEnum, GangMemberUpgradeNameEnum } from "bbsrc:Enums";

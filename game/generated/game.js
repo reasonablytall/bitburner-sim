@@ -4178,6 +4178,7 @@ export {
   Player,
   RecruitmentResult,
   calculateSkill,
+  currentNodeMults,
   getAllGangs,
   getBitNodeMultipliers,
   getClashWinChance,

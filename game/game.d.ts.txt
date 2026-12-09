@@ -59,6 +59,8 @@ export declare const GangFormulas: {
 export declare function NetscriptGang(): Record<string, (ctx: unknown, ...args: unknown[]) => unknown>;
 export declare function getBitNodeMultipliers(n: number, lvl: number): { GangSoftcap: number; [k: string]: unknown };
 export declare function replaceCurrentNodeMults(m: unknown): void;
+/** Live binding to the multipliers the game code currently reads. */
+export declare const currentNodeMults: { GangSoftcap: number; [k: string]: unknown };
 export declare const CONSTANTS: { MilliPerCycle: number; VersionString: string; [k: string]: unknown };
 export declare function getAllGangs(): Record<string, { power: number; territory: number }>;
 export declare function getClashWinChance(a: string, b: string): number;
