@@ -395,10 +395,11 @@
     });
   }
 
-  // ---- histogram --------------------------------------------------------------------------
-  /** Outlined 1px bars on log-spaced bins, a count over each bar, and a per-bin hover readout. */
-  function histogram(parent, title, groups) {
-    // groups: [{label,color,edgesMs,counts}]
+  // ---- hold-time PDF -------------------------------------------------------------------------
+  // Probability density of log10(hold time): each bin's share of holds divided by its width in
+  // decades, so the curve doesn't depend on the bin count and its area is 1.
+  function pdfChart(parent, title, groups) {
+    // groups: [{label,color,edgesMs,counts}], all on the same log grid (edges may differ in length)
     const box = document.createElement("div");
     box.className = "chart wide";
     box.innerHTML = `<div class="chart-title">${title}</div><div class="plot"><canvas></canvas><div class="labels"></div><div class="readout"></div></div>`;
@@ -407,41 +408,49 @@
     const canvas = box.querySelector("canvas");
     const readout = box.querySelector(".readout");
     const cssW = Math.max(240, Math.floor(plot.clientWidth));
-    const cssH = 200;
+    const cssH = 220;
     plot.style.height = cssH + "px";
     const P = new Pix(canvas, cssW, cssH);
     const d = P.dpr;
-    // Trim empty bins at both ends.
     const edges = groups.reduce((a, g) => (g.edgesMs.length > a.length ? g.edgesMs : a), []);
+    const L = edges.map((e) => Math.log10(e));
+    const binDec = edges.length > 1 ? L[1] - L[0] : 1; // bin width in decades
     let first = Infinity, last = -1;
     for (const g of groups) g.counts.forEach((n, i) => { if (n) { first = Math.min(first, i); last = Math.max(last, i); } });
     if (last < 0) { first = 0; last = 0; }
     first = Math.max(0, first - 1);
     last = Math.min(edges.length - 2, last + 1);
-    const nBins = last - first + 1;
     const totals = groups.map((g) => g.counts.reduce((a, b) => a + b, 0) || 1);
-    const maxC = Math.max(1, ...groups.flatMap((g) => g.counts));
-    const Y = makeY(0, maxC * 1.12, false); // headroom for the count labels
+    const dens = groups.map((g, gi) => edges.slice(0, -1).map((_, i) => (g.counts[i] || 0) / totals[gi] / binDec));
+    const maxD = Math.max(1e-9, ...dens.flat());
+    const Y = makeY(0, maxD * 1.05, false);
     const x0 = PAD.l * d, x1 = (cssW - PAD.r) * d - 1, y0 = (PAD.t + 8) * d, y1 = (cssH - PAD.b) * d - 1;
-    const binW = (x1 - x0) / nBins;
+    const lo = L[first], hi = L[last + 1];
+    const X = (lg) => x0 + ((lg - lo) / (hi - lo)) * (x1 - x0);
+    const Xbin = (i) => X((L[i] + L[i + 1]) / 2);
     const Yp = (v) => y1 - Y.f(v) * (y1 - y0);
-    const sub = binW / groups.length;
-    const barX = (i, gi) => [Math.round(x0 + (i - first) * binW + gi * sub + 2 * d), Math.round(x0 + (i - first) * binW + (gi + 1) * sub - 2 * d)];
-    function draw(hi) {
+    // x ticks at 1-2-5 per decade, thinned to decades when crowded
+    const decades = hi - lo;
+    const mant = decades > 4 ? [1] : decades > 2 ? [1, 3] : [1, 2, 5];
+    const xt = [];
+    for (let k = Math.floor(lo); k <= Math.ceil(hi); k++) for (const m of mant) {
+      const lg = k + Math.log10(m);
+      if (lg >= lo - 1e-9 && lg <= hi + 1e-9) xt.push({ lg, major: m === 1 });
+    }
+    function draw(hiBin) {
       P.clear(rgb(T.backgroundprimary));
       for (const v of Y.ticks) P.hline(x0, x1, Yp(v), pack(rgb(T.well)));
+      for (const t of xt) P.vline(X(t.lg), y0, y1, pack(rgb(T.well)));
+      if (hiBin >= 0) P.vline(Math.round(Xbin(hiBin)), y0, y1, pack(rgb(T.secondary)));
       groups.forEach((g, gi) => {
-        const c = pack(rgb(g.color)), w = pack(rgb(T.combat));
+        const c = pack(rgb(g.color));
+        let px = null, py = null;
         for (let i = first; i <= last; i++) {
-          const n = g.counts[i] || 0;
-          if (!n) continue;
-          const [xa, xb] = barX(i, gi);
-          const col = i === hi ? w : c;
-          const yt = Math.round(Yp(n));
-          P.hline(xa, Math.max(xa, xb), yt, col);
-          P.vline(xa, yt, y1, col);
-          P.vline(Math.max(xa, xb), yt, y1, col);
+          const x = Math.round(Xbin(i)), y = Math.round(Yp(dens[gi][i]));
+          if (px !== null) P.line(px, py, x, y, c);
+          px = x; py = y;
         }
+        if (hiBin >= 0) { const x = Math.round(Xbin(hiBin)), y = Math.round(Yp(dens[gi][hiBin])); P.rect(x - 2 * d, y - 2 * d, x + 2 * d, y + 2 * d, c); }
       });
       P.hline(x0, x1, y1, pack(rgb(T.secondarydark)));
       P.vline(x0, y0, y1, pack(rgb(T.secondarydark)));
@@ -450,22 +459,7 @@
     draw(-1);
     let html = "";
     for (const v of Y.ticks) html += `<span class="yl" style="top:${Yp(v) / d - 7}px;width:${PAD.l - 6}px">${short(v)}</span>`;
-    const labelEvery = Math.max(1, Math.ceil(64 / (binW / d)));
-    for (let i = first; i <= last + 1; i += labelEvery) {
-      html += `<span class="xl" style="left:${(x0 + (i - first) * binW) / d - 30}px;top:${cssH - PAD.b + 3}px">${fmt.ms(edges[i])}</span>`;
-    }
-    // Count over each bar, when the bar is wide enough to hold it.
-    groups.forEach((g, gi) => {
-      for (let i = first; i <= last; i++) {
-        const n = g.counts[i] || 0;
-        if (!n) continue;
-        const [xa, xb] = barX(i, gi);
-        const wCss = (xb - xa) / d;
-        const text = short(n);
-        if (wCss < text.length * 6.6) continue;
-        html += `<span class="xl" style="left:${(xa + xb) / 2 / d - 30}px;top:${Yp(n) / d - 15}px;color:${g.color}">${text}</span>`;
-      }
-    });
+    for (const t of xt) html += `<span class="xl" style="left:${X(t.lg) / d - 30}px;top:${cssH - PAD.b + 3}px">${fmt.ms(10 ** t.lg)}</span>`;
     box.querySelector(".labels").innerHTML = html;
     if (groups.length > 1) {
       const lg = document.createElement("div");
@@ -476,15 +470,16 @@
     canvas.addEventListener("mousemove", (ev) => {
       const r = canvas.getBoundingClientRect();
       const mx = (ev.clientX - r.left) * d;
-      const i = first + Math.floor((mx - x0) / binW);
-      if (mx < x0 || i < first || i > last) { draw(-1); readout.style.display = "none"; return; }
+      if (mx < x0 || mx > x1) { draw(-1); readout.style.display = "none"; return; }
+      const lg = lo + ((mx - x0) / (x1 - x0)) * (hi - lo);
+      const i = Math.min(last, Math.max(first, Math.floor((lg - L[0]) / binDec)));
       draw(i);
       readout.innerHTML =
         `<div class="dim">${fmt.ms(edges[i])} – ${fmt.ms(edges[i + 1])}</div>` +
-        groups.map((g, gi) => `<div><i style="background:${g.color}"></i>${groups.length > 1 ? g.label + ": " : ""}${(g.counts[i] || 0).toLocaleString()} holds <span class="dim">(${(((g.counts[i] || 0) / totals[gi]) * 100).toFixed(1)}%)</span></div>`).join("");
+        groups.map((g, gi) => `<div><i style="background:${g.color}"></i>${groups.length > 1 ? g.label + ": " : ""}${(g.counts[i] || 0).toLocaleString()} holds <span class="dim">(${(((g.counts[i] || 0) / totals[gi]) * 100).toFixed(2)}% · density ${short(dens[gi][i])})</span></div>`).join("");
       readout.style.display = "block";
-      const left = (x0 + (i - first + 1) * binW) / d + 6;
-      readout.style.left = (left + 200 > cssW ? left - binW / d - 220 : left) + "px";
+      const left = Xbin(i) / d + 10;
+      readout.style.left = (left + 300 > cssW ? left - 320 : left) + "px";
     });
     canvas.addEventListener("mouseleave", () => { draw(-1); readout.style.display = "none"; });
   }
@@ -515,9 +510,19 @@
     TIME_CHARTS = [];
     const groups = DATA.groups;
     const many = groups.some((g) => g.bands);
+    const t0 = groups[0].t;
+    const step = t0.length > 1 ? t0[1] - t0[0] : 0;
+    const stepTxt = step ? dur(step) : "one run";
     const g1 = section(
       "Over game time",
-      many ? "Lines are the median across seeds; shaded bands are p10–p90. Hover a chart for values." : "Hover a chart for values.",
+      (many ? "Lines are the median across seeds; shaded bands are p10–p90. " : "") +
+        "Hover a chart for values.<br><b>Resolution:</b> " +
+        `one sample every ${stepTxt} of game time (${t0.length.toLocaleString()} samples; change with --trace-interval). ` +
+        "The game updates the gang every 2s and territory and power every 20s. " +
+        "Each sample is a snapshot of that moment, and the chart joins samples with straight lines, about one sample per pixel. " +
+        "So anything shorter than the sample interval looks smaller than it was, or doesn't show at all. " +
+        "For example, an ascension resets a member's skills to level 1, but by the next sample they have already trained some of it back, " +
+        "so the skill line won't drop all the way down.",
     );
     for (const c of SERIES_CHARTS) {
       chart(g1, {
@@ -543,7 +548,7 @@
       const grid = section(
         "What members are doing" + label,
         "Counted at every gang update, using the task each member had when the game credited gains. " +
-          "The timeline shows each member's main task in each sample interval." + seedNote,
+          `The timeline shows each member's main task in each ${stepTxt} sample interval, with short ticks for other tasks done in that interval.` + seedNote,
       );
       taskLines(grid, g);
       taskTotals(grid, g);
@@ -559,7 +564,7 @@
       for (const [kind, title, note] of [
         ["asc", "Ascension multipliers (excluding equipment)", "The multiplier each member has earned from ascending."],
         ["total", "Ascension multipliers (including equipment)", "Ascension multiplier times the member's equipment and augmentation multipliers."],
-        ["level", "Skill levels", "Each member's skill level. Drops are ascensions, which reset experience."],
+        ["level", "Skill levels", `Each member's skill level. Drops are ascensions, which reset experience. Sampled every ${stepTxt}, so a drop shows where the level was at the next sample, not the reset to 1.`],
       ]) {
         if (!g.members[names[0]][kind]) continue;
         const grid = section(title + label, note + seedNote);
@@ -577,8 +582,8 @@
       }
     }
 
-    const gh = section("Script thread holds", "How long the script held the thread each time it was woken, including ns calls. Log-spaced bins.");
-    histogram(gh, "Holds per bin", groups.map((g) => ({ label: g.label, color: g.color, edgesMs: g.histogram.edgesMs, counts: g.histogram.counts })));
+    const gh = section("Script thread holds", "How long the script held the thread each time it was woken, including ns calls. Probability density of hold time on a log axis (per decade, so the area under each curve is 1).");
+    pdfChart(gh, "Script hold time PDF", groups.map((g) => ({ label: g.label, color: g.color, edgesMs: g.histogram.edgesMs, counts: g.histogram.counts })));
   }
 
   render();

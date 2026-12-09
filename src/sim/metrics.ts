@@ -71,18 +71,22 @@ export function newMilestones(): Milestones {
   };
 }
 
-/** Four bins per decade from 1µs up to past the longest hold. */
+/** Log-spaced bins for the hold-time PDF in the report. */
+export const HOLD_BINS_PER_DECADE = 40;
+
+/** HOLD_BINS_PER_DECADE bins per decade from 1µs up to past the longest hold. */
 function histogram(sorted: Float64Array): { edgesMs: number[]; counts: number[] } {
+  const B = HOLD_BINS_PER_DECADE;
   const max = sorted.length ? sorted[sorted.length - 1] : 1;
   const edges: number[] = [];
   for (let k = 0; ; k++) {
-    const e = 10 ** (-3 + k / 4);
+    const e = 10 ** (-3 + k / B);
     edges.push(e);
     if (e > max) break;
   }
   const counts = new Array(edges.length - 1).fill(0);
   for (const v of sorted) {
-    let i = Math.floor((Math.log10(Math.max(v, 1e-3)) + 3) * 4);
+    let i = Math.floor((Math.log10(Math.max(v, 1e-3)) + 3) * B);
     i = Math.min(Math.max(i, 0), counts.length - 1);
     counts[i]++;
   }
