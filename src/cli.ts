@@ -209,9 +209,10 @@ async function runCommand(kind: "run" | "compare", argv: string[]): Promise<numb
   if (results.length) {
     const title = kind === "run" ? `bitburner-sim · ${positionals[0]}` : `bitburner-sim · ${labels[0]} vs ${labels[1]}`;
     const file = writeReport(buildReport({ title, summary: text ?? new summary.Summary(), groups }), base);
-    process.stdout.write(`\nReport: ${pathToFileURL(file).href}\n`);
-    const outs = (ext: string) => (many ? `${base}.*.${ext} (${jobs.length} files)` : `${base}.${ext}`);
-    process.stdout.write(`Trace:  ${outs("trace.jsonl")}\nLog:    ${outs("log")}\n`);
+    // All three as file:// URLs, which most terminals make clickable.
+    const url = (p: string) => pathToFileURL(p).href;
+    const outs = (ext: string) => (many ? `${url(`${base}.`)}*.${ext}  (${jobs.length} files)` : url(`${base}.${ext}`));
+    process.stdout.write(`\nReport: ${url(file)}\nTrace:  ${outs("trace.jsonl")}\nLog:    ${outs("log")}\n`);
     if (o.open) openFile(file);
   }
 

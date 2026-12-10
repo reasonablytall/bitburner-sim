@@ -251,7 +251,7 @@ export function outputBase(scriptLabel: string): string {
 }
 
 export function writeReport(html: string, base: string): string {
-  const file = `${base}.html`;
+  const file = `${base}.report.html`;
   fs.writeFileSync(file, html);
   return file;
 }
