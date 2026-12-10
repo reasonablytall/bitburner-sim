@@ -561,11 +561,11 @@
     { key: "wanted", title: "Wanted level", log: true },
     { key: "territory", title: "Territory", yFmt: fmt.pct, yMin: 0, yMax: 1 },
     { key: "power", title: "Power", log: true },
+    { key: "clashWinChanceMin", title: "Lowest clash win chance", yFmt: fmt.pct, yMin: 0, yMax: 1 },
     { key: "incomeRate", title: "Gang income", log: true, yFmt: fmt.rate },
     { key: "money", title: "Money", log: true, yFmt: fmt.money },
     { key: "rep", title: "Faction reputation", log: true },
     { key: "members", title: "Members", yFmt: fmt.int, yMin: 0, yMax: 12 },
-    { key: "clashWinChanceMin", title: "Lowest clash win chance", yFmt: fmt.pct, yMin: 0, yMax: 1 },
   ];
 
   function section(title, note, gridClass) {
