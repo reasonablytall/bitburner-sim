@@ -187,7 +187,7 @@ async function runCommand(kind: "run" | "compare", argv: string[]): Promise<numb
   const failed = states.filter((s) => s.status === "failed");
   for (const s of failed) process.stderr.write(`\n${s.job.label} failed: ${s.failure}\n`);
 
-  let text = "";
+  let text: summary.Summary | null = null;
   let groups: ReportGroup[] = [];
   if (kind === "run") {
     if (results.length === 1) text = summary.single(results[0]);
@@ -198,7 +198,7 @@ async function runCommand(kind: "run" | "compare", argv: string[]): Promise<numb
           `script ${positionals[0]} · ${formatDuration(durationMs)} each`,
       );
       const ends = results.map(summary.endLine).filter(Boolean);
-      if (ends.length) text += "\n\n" + [...new Set(ends)].join("\n");
+      if (ends.length) text.push("", ...new Set(ends));
     }
     groups = [{ label: labels[0], results }];
   } else {
@@ -215,11 +215,11 @@ async function runCommand(kind: "run" | "compare", argv: string[]): Promise<numb
     }
     groups = [{ label: labels[0], results: a }, { label: labels[1], results: b }];
   }
-  if (text) process.stdout.write("\n" + text + "\n");
+  if (text) process.stdout.write("\n" + String(text) + "\n");
 
   if (results.length) {
     const title = kind === "run" ? `bitburner-sim · ${positionals[0]}` : `bitburner-sim · ${labels[0]} vs ${labels[1]}`;
-    const file = writeReport(buildReport({ title, summaryText: text, groups }), labels.join("-vs-"));
+    const file = writeReport(buildReport({ title, summary: text ?? new summary.Summary(), groups }), labels.join("-vs-"));
     process.stdout.write(`\nReport: ${pathToFileURL(file).href}\n`);
     if (o.open) openFile(file);
   }

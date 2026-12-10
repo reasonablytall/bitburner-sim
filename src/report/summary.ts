@@ -5,13 +5,34 @@ import path from "node:path";
 
 type Row = [string, string, string?];
 
-function table(rows: Row[], headers?: string[]): string {
-  const all = headers ? [headers as Row, ...rows] : rows;
-  const widths = [0, 0, 0];
-  for (const r of all) r.forEach((cell, i) => (widths[i] = Math.max(widths[i], (cell ?? "").length)));
-  return all
-    .map((r) => r.map((cell, i) => (cell ?? "").padEnd(widths[i])).join("   ").trimEnd())
-    .join("\n");
+/** An aligned text table that also keeps its cells, so the HTML report can lay it out itself. */
+export class Table {
+  constructor(
+    readonly rows: string[][],
+    readonly headers?: string[],
+  ) {}
+  toString(): string {
+    const all = this.headers ? [this.headers, ...this.rows] : this.rows;
+    const n = Math.max(...all.map((r) => r.length));
+    const widths = Array.from({ length: n }, (_, i) => Math.max(...all.map((r) => (r[i] ?? "").length)));
+    return all.map((r) => r.map((cell, i) => (cell ?? "").padEnd(widths[i])).join("   ").trimEnd()).join("\n");
+  }
+}
+
+/** A summary: lines of text and tables. String() gives the CLI text; the report renders the parts. */
+export class Summary {
+  constructor(readonly parts: (string | Table)[] = []) {}
+  push(...p: (string | Table)[]): this {
+    this.parts.push(...p);
+    return this;
+  }
+  toString(): string {
+    return this.parts.map(String).join("\n");
+  }
+}
+
+function table(rows: Row[], headers?: string[]): Table {
+  return new Table(rows.map((r) => r.filter((c) => c !== undefined) as string[]), headers);
 }
 
 function ms(v: number | null): string {
@@ -72,11 +93,11 @@ function scriptThreadRows(r: RunResult): Row[] {
   ];
 }
 
-export function single(r: RunResult): string {
+export function single(r: RunResult): Summary {
   const f = r.final;
   const m = r.milestones;
   const h = r.health;
-  const out: string[] = [header(r), ""];
+  const out = new Summary([header(r), ""]);
   out.push(
     table(
       KEY_METRICS.map((k) => [k.label, ms(k.get(r))]),
@@ -109,7 +130,7 @@ export function single(r: RunResult): string {
   out.push(`Not simulated: ${ns.length ? ns.map(([k, v]) => `${k} ×${v}`).join(", ") : "none"}`);
   const end = endLine(r);
   if (end) out.push("", end);
-  return out.join("\n");
+  return out;
 }
 
 function topCalls(calls: Record<string, number>, n = 8): string {
@@ -198,13 +219,13 @@ function fmtKey(d: Dist, m: Metric): string {
   return `${m.fmt(d.median)} [${m.fmt(d.p10)} – ${m.fmt(d.p90)}] · ${reached}`;
 }
 
-export function aggregate(results: RunResult[], title: string): string {
+export function aggregate(results: RunResult[], title: string): Summary {
   const keys: Row[] = KEY_METRICS.map((m) => [m.label, fmtKey(dist(results, m), m)]);
   const rows: Row[] = METRICS.map((m) => [m.label, fmtDist(dist(results, m), m)]);
-  return [title, "", table(keys, ["key metrics", "median [p10 – p90] · seeds reached"]), "", table(rows, ["", "median [p10 – p90]"])].join("\n");
+  return new Summary([title, "", table(keys, ["key metrics", "median [p10 – p90] · seeds reached"]), "", table(rows, ["", "median [p10 – p90]"])]);
 }
 
-export function compare(a: RunResult[], b: RunResult[], labelA: string, labelB: string, title: string): string {
+export function compare(a: RunResult[], b: RunResult[], labelA: string, labelB: string, title: string): Summary {
   const keyRows = KEY_METRICS.map((m) => {
     const da = dist(a, m);
     const db = dist(b, m);
@@ -214,7 +235,7 @@ export function compare(a: RunResult[], b: RunResult[], labelA: string, labelB: 
   for (const m of METRICS) rows.push([m.label, fmtDist(dist(a, m), m), fmtDist(dist(b, m), m), diffText(dist(a, m), dist(b, m), m)]);
   const k = tableN(keyRows, ["key metrics", labelA, labelB, `${labelB} vs ${labelA}`]);
   const t = tableN(rows, ["", labelA, labelB, `${labelB} vs ${labelA}`]);
-  return [title, "", k, "", t, "", "Values are median [p10 – p90] over seeds; ▲ means B is better on that metric."].join("\n");
+  return new Summary([title, "", k, "", t, "", "Values are median [p10 – p90] over seeds; ▲ means B is better on that metric."]);
 }
 
 function diffText(da: Dist, db: Dist, m: Metric): string {
@@ -232,8 +253,6 @@ function diffText(da: Dist, db: Dist, m: Metric): string {
   return diff;
 }
 
-function tableN(rows: string[][], headers: string[]): string {
-  const all = [headers, ...rows];
-  const widths = headers.map((_, i) => Math.max(...all.map((r) => (r[i] ?? "").length)));
-  return all.map((r) => r.map((cell, i) => (cell ?? "").padEnd(widths[i])).join("   ").trimEnd()).join("\n");
+function tableN(rows: string[][], headers: string[]): Table {
+  return new Table(rows, headers);
 }

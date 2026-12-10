@@ -6,6 +6,7 @@ import path from "node:path";
 import type { RunResult, Series } from "../sim/simulation.js";
 import { SERIES_KEYS } from "../sim/simulation.js";
 import type { HoldHistogram } from "../sim/metrics.js";
+import type { Summary } from "./summary.js";
 import clientJs from "./client.js?text";
 
 /** Bitburner's default theme (src/Themes/data/default). */
@@ -112,7 +113,36 @@ function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
 
-export function buildReport(opts: { title: string; summaryText: string; groups: ReportGroup[] }): string {
+/** The summary as HTML: text runs as preformatted text, tables as tables that stack on narrow screens. */
+function summaryHtml(sum: Summary): string {
+  const out: string[] = [];
+  let text: string[] = [];
+  const flush = () => {
+    while (text.length && !text[0].trim()) text.shift();
+    while (text.length && !text[text.length - 1].trim()) text.pop();
+    if (text.length) out.push(`<pre class="summary">${esc(text.join("\n"))}</pre>`);
+    text = [];
+  };
+  for (const p of sum.parts) {
+    if (typeof p === "string") {
+      text.push(p);
+      continue;
+    }
+    flush();
+    const h = p.headers ?? [];
+    const head = h.length ? `<thead><tr>${h.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead>` : "";
+    const cap = h[0] ? `<caption>${esc(h[0])}</caption>` : "";
+    const body = p.rows
+      .map((r) => `<tr>${r.map((c, i) => `<td${i && h[i] ? ` data-h="${esc(h[i])}"` : ""}>${esc(c)}</td>`).join("")}</tr>`)
+      .join("");
+    const kv = Math.max(...p.rows.map((r) => r.length)) <= 2; // label and one value: one line each on phones
+    out.push(`<table class="sum${kv ? " kv" : ""}">${cap}${head}<tbody>${body}</tbody></table>`);
+  }
+  flush();
+  return out.join("\n");
+}
+
+export function buildReport(opts: { title: string; summary: Summary; groups: ReportGroup[] }): string {
   const groups = opts.groups
     .filter((g) => g.results.length)
     .map((g, i) => {
@@ -144,14 +174,20 @@ export function buildReport(opts: { title: string; summaryText: string; groups: 
 <title>${esc(opts.title)}</title>
 <style>
   :root { color-scheme: dark; }
+  html, body { overflow-x: clip; }
   body { margin: 0; padding: 16px 20px 40px; background: ${THEME.backgroundprimary}; color: ${THEME.primary};
          font: 13px/1.4 JetBrainsMono, "JetBrains Mono", "Courier New", monospace; }
   h1 { font-size: 16px; color: ${THEME.primarylight}; margin: 0 0 12px; font-weight: normal; }
   h2 { font-size: 14px; color: ${THEME.primarylight}; margin: 28px 0 4px; font-weight: normal;
        border-bottom: 1px solid ${THEME.welllight}; padding-bottom: 4px; }
   .note { color: ${THEME.secondary}; margin: 4px 0 10px; }
-  pre.summary { color: ${THEME.primary}; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px 18px; }
+  pre.summary { color: ${THEME.primary}; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 14px; font: inherit; }
+  table.sum { border-collapse: collapse; margin: 0 0 14px; }
+  table.sum caption { display: none; text-align: left; color: ${THEME.primarylight}; }
+  table.sum th { text-align: left; font-weight: normal; color: ${THEME.primary}; padding: 0 24px 0 0; white-space: nowrap; }
+  table.sum td { padding: 0 24px 0 0; vertical-align: top; }
+  table.sum td:first-child { white-space: nowrap; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 14px 18px; }
   .chart { border: 1px solid ${THEME.well}; padding: 6px 6px 4px; }
   .chart-title { color: ${THEME.primarylight}; margin: 0 0 4px 4px; }
   .plot { position: relative; width: 100%; }
@@ -172,11 +208,30 @@ export function buildReport(opts: { title: string; summaryText: string; groups: 
   .tbar b { display: block; height: 10px; box-sizing: border-box; border: 1px solid; min-width: 2px; }
   .tval { color: ${THEME.primary}; text-align: right; white-space: nowrap; }
   .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 4px 0; font-size: 11px; color: ${THEME.secondarylight}; }
+  @media (max-width: 700px) {
+    body { padding: 12px 10px 32px; font-size: 12px; }
+    .grid { gap: 12px; }
+    .grid.two { grid-template-columns: minmax(0, 1fr); }
+    .trow { grid-template-columns: minmax(0, 9em) minmax(0, 1fr) auto; }
+    table.sum, table.sum tbody, table.sum tr, table.sum td { display: block; width: 100%; box-sizing: border-box; }
+    table.sum caption { display: block; margin-bottom: 4px; }
+    table.sum thead { display: none; }
+    table.sum tr { padding: 4px 0; border-bottom: 1px solid ${THEME.well}; }
+    table.sum td { padding: 0; white-space: normal; }
+    table.sum td:first-child { color: ${THEME.primarylight}; }
+    table.sum td + td { padding-left: 1.5em; }
+    table.sum td:empty { display: none; }
+    table.sum.kv tr { display: flex; gap: 1em; justify-content: space-between; }
+    table.sum.kv td { width: auto; }
+    table.sum.kv td + td { padding-left: 0; text-align: right; }
+    table.sum.kv td[data-h]::before { content: none; }
+    table.sum td[data-h]::before { content: attr(data-h) ": "; color: ${THEME.secondary}; }
+  }
 </style>
 </head>
 <body>
 <h1>${esc(opts.title)}</h1>
-<pre class="summary">${esc(opts.summaryText)}</pre>
+<div class="summary-wrap">${summaryHtml(opts.summary)}</div>
 <div id="charts"></div>
 <script id="report-data" type="application/json">${json}</script>
 <script>${clientJs}</script>

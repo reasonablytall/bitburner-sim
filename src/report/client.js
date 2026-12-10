@@ -109,6 +109,10 @@
     const m = raw / p;
     return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p;
   }
+  /** How many x-axis labels fit: about one per 70px, between 3 and 8. */
+  function xTicks(cssW) {
+    return Math.max(3, Math.min(8, Math.floor((cssW - PAD.l - PAD.r) / 70)));
+  }
   function timeTicks(max, target) {
     const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800].map((s) => s * 1000);
     const step = steps.find((s) => max / s <= target) || steps[steps.length - 1];
@@ -184,7 +188,7 @@
         const y = Math.round(Yp(v));
         P.hline(x0, x1, y, grid);
       }
-      for (const t of timeTicks(tMax, 8)) P.vline(Math.round(X(t)), y0, y1, grid);
+      for (const t of timeTicks(tMax, xTicks(cssW))) P.vline(Math.round(X(t)), y0, y1, grid);
       // bands first, as solid pre-blended columns
       for (const ln of opts.lines) {
         if (!ln.band) continue;
@@ -217,7 +221,7 @@
 
     const yf = opts.yFmt || fmt.num;
     for (const v of Y.ticks) labelHtml += `<span class="yl" style="top:${Yp(v) / d - 7}px;width:${PAD.l - 6}px">${yf(v)}</span>`;
-    for (const t of timeTicks(tMax, 8)) labelHtml += `<span class="xl" style="left:${X(t) / d - 30}px;top:${cssH - PAD.b + 3}px">${dur(t)}</span>`;
+    for (const t of timeTicks(tMax, xTicks(cssW))) labelHtml += `<span class="xl" style="left:${X(t) / d - 30}px;top:${cssH - PAD.b + 3}px">${dur(t)}</span>`;
     labels.innerHTML = labelHtml;
 
     if (opts.legend !== false && opts.lines.length > 1) {
@@ -391,7 +395,7 @@
     const cols = g.tasks.names.map((n, k) => pack(rgb(g.taskColors[k])));
     const grid = pack(rgb(T.well));
     P.clear(rgb(T.backgroundprimary));
-    for (const t of timeTicks(tMax, 8)) P.vline(Math.round(X(t)), y0, y1, grid);
+    for (const t of timeTicks(tMax, xTicks(cssW))) P.vline(Math.round(X(t)), y0, y1, grid);
     const tick = 3 * d; // half-height of a switch tick
     names.forEach((n, r) => {
       const yc = Math.round(y0 + (r + 0.5) * rowH * d);
@@ -425,7 +429,7 @@
     P.flush();
     const base = new Uint32Array(P.buf);
     let html = names.map((n, r) => `<span class="yl" style="top:${PAD.t + r * rowH - 1}px;width:${PAD.l - 6}px">${n}</span>`).join("");
-    for (const t of timeTicks(tMax, 8)) html += `<span class="xl" style="left:${X(t) / d - 30}px;top:${cssH - PAD.b + 3}px">${dur(t)}</span>`;
+    for (const t of timeTicks(tMax, xTicks(cssW))) html += `<span class="xl" style="left:${X(t) / d - 30}px;top:${cssH - PAD.b + 3}px">${dur(t)}</span>`;
     F.labels.innerHTML = html;
     taskLegend(F.box, g.tasks.names, g.taskColors, g.tasks.totalMs.map((x) => x > 0));
     attachHover({ canvas: F.canvas, P, base, ts, tMax, X, y0, y1, readout: F.readout, cssW,
@@ -478,8 +482,10 @@
     });
     const share = bins.map((x, gi) => x.b.map((n) => n / totals[gi]));
     const cum = bins.map((x, gi) => { let c = 0; return x.b.map((n) => (c += n) / totals[gi]); });
+    // Each chart's width: two per row unless the narrow-screen layout stacks them.
+    const plotW = window.matchMedia("(max-width: 700px)").matches ? parent.clientWidth : (parent.clientWidth - 18) / 2;
     const xt = [];
-    const xs = niceStep(upper, 6);
+    const xs = niceStep(upper, Math.max(3, Math.min(6, xTicks(plotW))));
     for (let v = 0; v <= upper + 1e-9; v += xs) xt.push(v);
     const overTxt = groups
       .map((g, gi) => bins[gi].over ? `${groups.length > 1 ? g.label + ": " : ""}${bins[gi].over.toLocaleString()} holds (${((bins[gi].over / totals[gi]) * 100).toFixed(2)}%) longer than ${fmtUs(upper)} not shown, longest ${fmtUs(Math.max(g.counts.length, ...g.overUs))}` : "")
