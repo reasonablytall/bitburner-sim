@@ -27,7 +27,6 @@ export interface RunOptions {
   script: LoadedScript;
   args: (string | number | boolean)[];
   lenient: boolean;
-  stopOnScriptExit: boolean;
   traceFile?: string;
   traceIntervalMs: number;
   logFile?: string;
@@ -88,7 +87,7 @@ function emptyStats(): Record<Stat, (number | null)[]> {
   return { hack: [], str: [], def: [], dex: [], agi: [], cha: [] };
 }
 
-export type EndReason = "duration" | "until" | "script-exit" | "script-error";
+export type EndReason = "duration" | "until" | "script-error";
 
 export interface RunResult {
   seed: string;
@@ -217,7 +216,6 @@ export class Simulation {
   private logLines: string[] = [];
   private logStream: fs.WriteStream | null = null;
   private traceStream: fs.WriteStream | null = null;
-  private traceCsv = false;
   private nextTraceAt = 0;
   private scriptStopped = false;
   private scriptExitedAt: number | null = null;
@@ -604,10 +602,7 @@ export class Simulation {
       };
       for (const k of SERIES_KEYS) this.series[k].push(row[k]);
       this.recordMembers();
-      if (this.traceStream) {
-        if (this.traceCsv) this.traceStream.write(Object.values(row).join(",") + "\n");
-        else this.traceStream.write(JSON.stringify(row) + "\n");
-      }
+      this.traceStream?.write(JSON.stringify(row) + "\n");
     }
   }
 
@@ -755,12 +750,6 @@ export class Simulation {
     if (o.traceFile) {
       fs.mkdirSync(path.dirname(path.resolve(o.traceFile)), { recursive: true });
       this.traceStream = fs.createWriteStream(o.traceFile);
-      this.traceCsv = o.traceFile.endsWith(".csv");
-      if (this.traceCsv) {
-        this.traceStream.write(
-          "t,members,respect,respectRate,wanted,wantedPenalty,money,gangIncome,gangExpenses,incomeRate,rep,territory,power,clashWinChanceMin,warfare,deaths\n",
-        );
-      }
     }
 
     this.setupGame();
@@ -776,10 +765,6 @@ export class Simulation {
     while (true) {
       if (this.scriptError) {
         endReason = "script-error";
-        break;
-      }
-      if (this.scriptStopped && o.stopOnScriptExit) {
-        endReason = "script-exit";
         break;
       }
       const cyclesToGang = Math.max(1, GANG_MIN_CYCLES - this.gang.storedCycles);

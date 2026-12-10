@@ -50,8 +50,6 @@ export function endLine(r: RunResult): string {
   switch (r.endReason) {
     case "until":
       return `Stopped: ${r.untilMet} reached at ${formatDuration(r.simulatedMs)}`;
-    case "script-exit":
-      return `Stopped: script exited at ${formatDuration(r.scriptExitedAtMs ?? r.simulatedMs)}`;
     case "script-error":
       return `Stopped: script error at ${formatDuration(r.scriptExitedAtMs ?? r.simulatedMs)}\n  ${r.error?.message.replace(/\n/g, "\n  ")}`;
     default:

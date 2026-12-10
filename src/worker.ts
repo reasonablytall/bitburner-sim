@@ -19,7 +19,6 @@ async function main() {
     script,
     args: job.args,
     lenient: job.lenient,
-    stopOnScriptExit: job.stopOnScriptExit,
     traceFile: job.traceFile,
     traceIntervalMs: job.traceIntervalMs,
     logFile: job.logFile,

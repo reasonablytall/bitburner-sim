@@ -12,13 +12,13 @@ const fx = (f) => path.join(root, "test/fixtures", f);
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bbsim-test-"));
 
 function run(args, opts = {}) {
-  const r = spawnSync(process.execPath, [bin, ...args, "--no-live"], { encoding: "utf8", timeout: 120_000, ...opts });
+  const r = spawnSync(process.execPath, [bin, ...args], { encoding: "utf8", timeout: 120_000, ...opts });
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 
-function json(args) {
+function json(args, opts = {}) {
   const file = path.join(tmp, `r${Math.random().toString(36).slice(2)}.json`);
-  const r = run([...args, "--json", file]);
+  const r = run([...args, "--json", file], opts);
   return { ...r, data: JSON.parse(fs.readFileSync(file, "utf8")) };
 }
 
@@ -53,9 +53,7 @@ test("TypeScript, root-relative imports, virtual Date and sleep", () => {
 test("nextUpdate resolves every 2s of game time, 5s chunks with bonus time", () => {
   const plain = run(["gang", "run", fx("next-update.js"), "--duration", "1m"]);
   assert.match(plain.err, /2000,2000,2000,2000,2000/);
-  const scen = path.join(tmp, "bonus.json");
-  fs.writeFileSync(scen, JSON.stringify({ gang: { bonusTimeMs: 60_000 } }));
-  const bonus = run(["gang", "run", fx("next-update.js"), "--duration", "1m", "--scenario", scen]);
+  const bonus = run(["gang", "run", fx("next-update.js"), "--duration", "1m"], { input: JSON.stringify({ gang: { bonusTimeMs: 60_000 } }) });
   assert.match(bonus.err, /5000,5000,5000,5000,5000/);
 });
 
@@ -101,20 +99,23 @@ test("multiple seeds and compare produce aggregate tables", () => {
   assert.match(cmp.out, /warfare-gang\.js vs basic-gang\.js/);
 });
 
-test("scenario presets list and export", () => {
-  const list = execFileSync(process.execPath, [bin, "gang", "scenarios"], { encoding: "utf8" });
-  assert.match(list, /^fresh /m);
-  const s = JSON.parse(execFileSync(process.execPath, [bin, "gang", "scenario", "--preset", "fresh-nitesec"], { encoding: "utf8" }));
-  assert.equal(s.faction, "NiteSec");
+test("scenario JSON on stdin overrides the fresh gang", () => {
+  const args = ["gang", "run", fx("warfare-task.js"), "--duration", "1m"];
+  const r = json(args, { input: JSON.stringify({ name: "hack", faction: "NiteSec", player: { money: 0 } }) });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.data.runs[0].result.scenario, "hack");
+  const empty = json(args, { input: "" });
+  assert.equal(empty.data.runs[0].result.scenario, "fresh");
+  const bad = run(args, { input: "{not json" });
+  assert.notEqual(bad.code, 0);
+  assert.match(bad.err, /not valid JSON/);
 });
 
 test("territory tick phase is seeded, can be pinned, and power grows from Territory Warfare members", () => {
   const args = ["gang", "run", fx("warfare-task.js"), "--duration", "10m"];
   const phases = new Set(["1", "2", "3", "4"].map((s) => json([...args, "--seed", s]).data.runs[0].result.territoryTickPhase));
   assert.ok(phases.size > 1, "phase should vary with the seed");
-  const scen = path.join(tmp, "phase.json");
-  fs.writeFileSync(scen, JSON.stringify({ gang: { territoryTickPhase: 42 } }));
-  const r = json([...args, "--scenario", scen]).data.runs[0].result;
+  const r = json(args, { input: JSON.stringify({ gang: { territoryTickPhase: 42 } }) }).data.runs[0].result;
   assert.equal(r.territoryTickPhase, 42);
   assert.ok(r.final.power > 1, `power should grow, got ${r.final.power}`);
   assert.ok(r.final.wantedPenalty >= 0 && r.final.wantedPenalty < 1);

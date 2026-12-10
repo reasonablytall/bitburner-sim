@@ -614,7 +614,7 @@
       "Over game time",
       (many ? "Lines are the median across seeds; shaded bands are p10–p90. " : "") +
         "Hover a chart for values.<br>" +
-        `Sampled every ${stepTxt} of game time (set with --trace-interval). ` +
+        `Sampled every ${stepTxt} of game time. ` +
         "Anything shorter than that can look smaller than it was or be missed, " +
         "so an ascension's reset to level 1 usually doesn't show all the way down.",
     );

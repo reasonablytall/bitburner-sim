@@ -241,12 +241,17 @@ export function buildReport(opts: { title: string; summary: Summary; groups: Rep
 }
 
 /** Write the report into the OS temp folder and return its path. */
-export function writeReport(html: string, scriptLabel: string): string {
+/** Path prefix in the temp folder for one invocation's files: report, traces and logs. */
+export function outputBase(scriptLabel: string): string {
   const dir = path.join(os.tmpdir(), "bitburner-sim");
   fs.mkdirSync(dir, { recursive: true });
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
   const safe = scriptLabel.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 60);
-  const file = path.join(dir, `${stamp}-${safe}.html`);
+  return path.join(dir, `${stamp}-${safe}`);
+}
+
+export function writeReport(html: string, base: string): string {
+  const file = `${base}.html`;
   fs.writeFileSync(file, html);
   return file;
 }

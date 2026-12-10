@@ -67,9 +67,6 @@ bitburner-sim gang run dist/gang.js --seeds 20
 # Compare two scripts on the same seeds
 bitburner-sim gang compare dist/gang-old.js dist/gang.js --seeds 20
 
-# Keep the script's log and a time series for plotting
-bitburner-sim gang run dist/gang.js --log out/gang.log --trace out/gang.csv --trace-interval 5m
-
 # Full results as JSON
 bitburner-sim gang run dist/gang.js --json out/result.json
 
@@ -82,7 +79,9 @@ Run `bitburner-sim --help` for every option.
 ### Report
 
 Every run also writes a self-contained HTML report to your temp folder (`$TMPDIR/bitburner-sim/`)
-and prints its path at the end. `--open` opens it when the run finishes. The report contains:
+and prints its path at the end. Next to it go the script's log (`.log`, with game-time timestamps)
+and a time series of every chart's data (`.trace.jsonl`, one sample per line, about 1,500 per
+run), one of each per seed. `--open` opens it when the run finishes. The report contains:
 
 - the text summary, led by three key times: 12 members, lowest clash win chance above 50%, and
   100% territory
@@ -126,8 +125,9 @@ script    24,664 wakes · busy 5.5s (95.2% of wall) · max 3.9ms @ 4h36m · ● 
 
 Sparklines show each stat from the start of the run up to now (respect, power and income on a log
 scale). `ns.tprint` output, member deaths and warnings print above the block with their game time. With several
-seeds you get one line per run. When stderr isn't a terminal, a progress line prints every 10%.
-`--no-live` turns this off.
+seeds you get one line per run. The live block only draws when stderr is a terminal, and not when
+`CI` is set or `TERM=dumb`; `--no-progress` turns it off by hand. Without it, `tprint` output,
+deaths and warnings still print as plain lines.
 
 ### Script thread stats
 
@@ -151,16 +151,17 @@ else is deterministic. A script that never yields (a loop with no `await`) is st
 
 ### Scenarios
 
-A scenario is the starting state. `bitburner-sim gang scenarios` lists the presets:
+A scenario is the starting state. With nothing on stdin, a run starts from a fresh gang: Slum
+Snakes in BitNode 2, no members, $1b and no income from outside the gang. To start from anything
+else, pipe JSON in on stdin. Leave out any field to keep the fresh value:
 
-| preset          | what it is                                                       |
-| --------------- | ---------------------------------------------------------------- |
-| `fresh`         | New Slum Snakes gang in BitNode 2, no members, $1b, no other income (default) |
-| `fresh-broke`   | Same, with $0                                                    |
-| `fresh-income`  | Same, plus $1m/s from outside the gang                           |
-| `fresh-nitesec` | New NiteSec hacking gang                                         |
+```sh
+bitburner-sim gang run gang.js < mid-run.json
+echo '{"player":{"money":0}}' | bitburner-sim gang run gang.js
+echo '{"faction":"NiteSec"}' | bitburner-sim gang run gang.js
+```
 
-For anything else, write a JSON file. Leave out any field to keep the `fresh` value:
+A full example:
 
 ```json
 {
@@ -189,13 +190,6 @@ gains lost to wanted level, so `-0.01%` means almost nothing is lost.
 gang scripts usually spend `getPlayer().money` on equipment. `bitnode.gangSoftcap` overrides that
 multiplier directly.
 
-To start from where your real game is, export your save (Options › Export game) and run:
-
-```sh
-bitburner-sim gang scenario --from-save bitburnerSave.json.gz -o my-gang.json
-bitburner-sim gang run dist/gang.js --scenario my-gang.json
-```
-
 ### What the script can call
 
 | API | Behaviour |
@@ -204,7 +198,7 @@ bitburner-sim gang run dist/gang.js --scenario my-gang.json
 | `ns.formulas.gang.*` | The game's formulas (needs `formulas: true` in the scenario, the default) |
 | `ns.sleep`, `ns.asleep` | Virtual time, with the game's concurrency check |
 | `ns.getPlayer()`, `ns.getServerMoneyAvailable("home")` | Money and karma are real. Other fields are placeholders |
-| `ns.print`, `printf`, `tprint`, `tprintf`, `disableLog`, `enableLog`, `isLogEnabled`, `clearLog`, `getScriptLogs` | Logging, with game-time timestamps in `--log` |
+| `ns.print`, `printf`, `tprint`, `tprintf`, `disableLog`, `enableLog`, `isLogEnabled`, `clearLog`, `getScriptLogs` | Logging. The full log, with game-time timestamps, is written next to the report |
 | `ns.format.*`, `ns.args`, `ns.exit`, `ns.atExit`, `ns.getScriptName`, `ns.getHostname`, `ns.fileExists("Formulas.exe")` | As in the game |
 | `ns.ui.*` | Accepted and ignored |
 | anything else | Throws `NotSimulated`. Use `--lenient` to warn and return `undefined` instead |

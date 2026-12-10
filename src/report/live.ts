@@ -86,16 +86,16 @@ export class LiveView {
   private lastLines = 0;
   private timer: NodeJS.Timeout | null = null;
   private readonly tty: boolean;
-  private lastPct = new Map<number, number>();
   private out = process.stderr;
   private history = new Map<number, History>();
 
   constructor(
     private states: JobState[],
     private header: string,
+    /** Draw the live block. Off, event lines (tprint, deaths, warnings) still print plainly. */
     private enabled: boolean,
   ) {
-    this.tty = Boolean(process.stderr.isTTY) && enabled;
+    this.tty = enabled;
   }
 
   start(): void {
@@ -106,7 +106,7 @@ export class LiveView {
       process.once("exit", () => this.out.write("\x1b[?25h"));
       process.once("SIGINT", () => process.exit(130));
     }
-    this.timer = setInterval(() => this.draw(), this.tty ? 100 : 1000);
+    this.timer = setInterval(() => this.draw(), 100);
     this.draw();
   }
 
@@ -170,24 +170,9 @@ export class LiveView {
   }
 
   private draw(): void {
-    if (this.tty) {
-      this.paint();
-    } else {
-      this.record();
-      for (const s of this.states) {
-        if (s.status !== "running") continue;
-        const L = s.live.snapshot();
-        const pct = Math.floor((L.gameTimeMs / L.durationMs) * 10) * 10;
-        if (pct > (this.lastPct.get(s.job.id) ?? -1)) {
-          this.lastPct.set(s.job.id, pct);
-          this.out.write(
-            `[${s.job.label}] ${pct}% ${formatDuration(L.gameTimeMs)} · members ${L.members} · respect ${formatShort(L.respect)} · ` +
-              `territory ${formatPercent(L.territory)} · money ${formatMoney(L.money)} · script busy ${L.holdTotalMs.toFixed(0)}ms\n`,
-          );
-        }
-      }
-    }
+    if (this.tty) this.paint();
   }
+
 
   private scriptLine(L: Record<string, number>, wall: number): string {
     const busyShare = wall > 0 ? L.holdTotalMs / wall : 0;

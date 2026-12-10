@@ -13,7 +13,6 @@ export interface Job {
   until: Condition[];
   args: (string | number | boolean)[];
   lenient: boolean;
-  stopOnScriptExit: boolean;
   traceFile?: string;
   traceIntervalMs: number;
   logFile?: string;
