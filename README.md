@@ -277,9 +277,14 @@ game file it pulled in, which shows where a new stub is needed.
 
 ```sh
 npm install
+npm link            # puts this checkout's bitburner-sim on your PATH
+npm run watch       # rebuilds dist/ on every change; leave it running
 npm test            # builds, then runs the CLI test suite
 npm run typecheck
 ```
+
+With `npm link` and `npm run watch` running, `bitburner-sim` in any folder always runs your latest
+source.
 
 ## AI disclosure
 

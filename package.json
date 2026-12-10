@@ -22,6 +22,7 @@
     "fetch-game": "sh scripts/fetch-game.sh",
     "build:game": "node scripts/build-game.mjs",
     "build": "node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --test test/*.test.mjs",
     "fidelity": "sh scripts/fidelity.sh",
