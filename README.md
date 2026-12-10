@@ -1,9 +1,9 @@
 # bitburner-sim
 
 Run your [Bitburner](https://github.com/bitburner-official/bitburner-src)
-scripts against a real, time-accelerated simulation of the game. A day of game
-time takes a few seconds, and two versions of a script can be compared on
-identical random seeds.
+scripts against a real, time-accelerated simulation of the game to rapidly test
+optimizations. A day of game time takes a few seconds, and two versions of a
+script can be compared on identical random seeds.
 
 Only works for **gang** implementations so far.
 
