@@ -1,14 +1,22 @@
 bitburner-sim
-Copyright (c) 2026 Alex
+Copyright 2026 Alex
 
-The harness code in this repository is MIT licensed (see LICENSE).
+The harness code in this repository is licensed under the Apache License 2.0
+(see LICENSE).
 
-game/generated/game.js is compiled from Bitburner source code
+game/generated/game.js contains code compiled from Bitburner
 (https://github.com/bitburner-official/bitburner-src, version and commit in
-game/generated/game.meta.json). That code is licensed under the Apache License 2.0
-with the Commons Clause, reproduced below. The Bitburner files used are listed in
-game/generated/game.meta.json; they are compiled without modification, with a
-small set of their imports redirected to the stand-ins in game/stubs/.
+game/generated/game.meta.json; the files used are listed there too). That code is
+licensed under the Apache License 2.0 with the Commons Clause, reproduced below.
+Because of the Commons Clause, the Bitburner code may not be sold.
+
+The Bitburner code was modified when compiled, by scripts/build-game.mjs:
+  - every Math.random() call is replaced with a seeded random source
+    (game/stubs/random.ts), so runs are reproducible;
+  - some imports (the player, factions, UI, save and Netscript plumbing) are
+    redirected to the stand-ins in game/stubs/;
+  - code the gang mechanics do not reach is left out, and comments are stripped.
+The game logic itself is otherwise unchanged.
 
 --------------------------------------------------------------------------------
 “Commons Clause” License Condition v1.0

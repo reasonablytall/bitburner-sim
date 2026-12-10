@@ -96,12 +96,13 @@ bitburner-sim gang examples/warfare-gang.js
 ## AI disclosure
 
 This project was designed and written with substantial help from an LLM. The simulated game logic itself is not
-AI-written: it is Bitburner's own source, compiled unchanged (see NOTICE).
+AI-written: it is Bitburner's own source, with only the changes listed in NOTICE.
 Please report anything that behaves differently from the real game.
 
 Don't let an LLM play bitburner for you. It defeats the purpose and it's No Fun.
 
 ## License
 
-The harness is MIT licensed (see `LICENSE`). `game/generated/game.js` contains code compiled from
-Bitburner, which is licensed under Apache 2.0 with the Commons Clause (see `NOTICE`).
+The harness is licensed under Apache 2.0 (see `LICENSE`). `game/generated/game.js` contains code
+compiled from Bitburner, which is licensed under Apache 2.0 with the Commons Clause, so it may not be
+sold. See `NOTICE` for the details and the changes made to it.
