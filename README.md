@@ -2,8 +2,9 @@
 
 Run your [Bitburner](https://github.com/bitburner-official/bitburner-src) scripts against a
 deterministic, time-accelerated simulation of the game. A day of game time takes a few seconds, and
-two versions of a script can be compared on identical random rolls. Only **gangs** are simulated
-so far.
+two versions of a script can be compared on identical random seeds.
+
+Only works for **gang** implementations so far.
 
 ```sh
 git clone <this repo> bitburner-sim && cd bitburner-sim && npm install && node bin/bitburner-sim.js gang run examples/warfare-gang.js
@@ -19,17 +20,14 @@ git clone <this repo> bitburner-sim && cd bitburner-sim && npm install && node b
 # Run a script for 24 game hours from a fresh gang
 bitburner-sim gang run dist/gang.js --duration 24h
 
-# TypeScript works directly. --root is what "/lib/util.js"-style imports resolve against
-bitburner-sim gang run src/gang.ts --root src
-
 # Stop as soon as a goal is reached
 bitburner-sim gang run dist/gang.js --duration 3d --until territory>=1
 
 # 20 seeds in parallel, reported as median and p10/p90
 bitburner-sim gang run dist/gang.js --seeds 20
 
-# Compare two scripts on the same seeds
-bitburner-sim gang compare dist/gang-old.js dist/gang.js --seeds 20
+# Compare two scripts
+bitburner-sim gang compare dist/gang-old.js dist/gang.js
 
 # Script arguments go after --
 bitburner-sim gang run dist/gang.js -- --aggressive 5
@@ -66,9 +64,9 @@ as in the game: `sleep`/`asleep`, `print`/`tprint` and the log controls, `ns.for
 
 ### Determinism
 
-The same script, scenario and seed always give the same results. Inside the script, `Math.random`
-is seeded (on its own stream, so it never shifts the game's rolls), and `Date`, `performance.now`
-and timers run on game time. The only things that vary between runs are the script thread timings,
+The same script, scenario and seed always give the same results. Inside the
+script, `Math.random` is seeded, and `Date`, `performance.now` and timers run on
+game time. The only things that vary between runs are the script thread timings,
 which are real CPU time.
 
 ## How it works
@@ -85,14 +83,17 @@ tick.
 `npm install && npm link && npm run watch`, then run `bitburner-sim` from anywhere; `npm test` runs
 the tests.
 
+```
+bitburner-sim gang run examples/warfare-gang.js
+```
+
 ## AI disclosure
 
-This project was designed and written with substantial help from an AI coding
-assistant (Claude, by Anthropic). The design, the code, the tests and this
-README were largely produced by the assistant, then reviewed and directed by the
-maintainer. The simulated game logic itself is not AI-written: it is Bitburner's
-own source, compiled unchanged (see NOTICE). Please report anything that behaves
-differently from the real game.
+This project was designed and written with substantial help from an LLM. The simulated game logic itself is not
+AI-written: it is Bitburner's own source, compiled unchanged (see NOTICE).
+Please report anything that behaves differently from the real game.
+
+Don't let an LLM play bitburner for you. It defeats the purpose and it's No Fun.
 
 ## License
 
