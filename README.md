@@ -289,11 +289,12 @@ npm run typecheck
 
 ## AI disclosure
 
-This project was designed and written with substantial help from an AI coding assistant (Claude, by
-Anthropic). The design, the code, the tests and this README were largely produced by the assistant,
-then reviewed and directed by the maintainer. The simulated game logic itself is not AI-written: it
-is Bitburner's own source, compiled unchanged (see NOTICE). The fidelity check above is what keeps
-the stand-ins honest. Please report anything that behaves differently from the real game.
+This project was designed and written with substantial help from an AI coding
+assistant (Claude, by Anthropic). The design, the code, the tests and this
+README were largely produced by the assistant, then reviewed and directed by the
+maintainer. The simulated game logic itself is not AI-written: it is Bitburner's
+own source, compiled unchanged (see NOTICE). Please report anything that behaves
+differently from the real game.
 
 ## License
 
