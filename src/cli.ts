@@ -30,10 +30,12 @@ const HELP = `bitburner-sim ${VERSION}: run Bitburner scripts against a determin
 simulation of the game (gangs for now).
 
 Usage:
-  bitburner-sim gang run <script> [options] [-- script args...]
-  bitburner-sim gang compare <scriptA> <scriptB> [options] [-- script args...]
+  bitburner-sim gang <script> [options] [-- script args...]
+  bitburner-sim gang <scriptA> <scriptB> [options] [-- script args...]
 
-Run options:
+With two scripts, both run on the same seeds and are compared side by side.
+
+Options:
   --duration <t>        Game time to simulate (default 24h). Examples: 90m, 12h, 2d, 1d12h
   --until <cond>        Stop early when any condition holds, e.g. territory>=1,members>=12
                         (metrics: territory, members, respect, money, rep, power, wanted, income)
@@ -89,7 +91,8 @@ const RUN_OPTIONS = {
   help: { type: "boolean", short: "h" },
 } as const;
 
-async function runCommand(kind: "run" | "compare", argv: string[]): Promise<number> {
+/** One script runs it; two scripts compare them on the same seeds. */
+async function runCommand(argv: string[]): Promise<number> {
   const dd = argv.indexOf("--");
   const scriptArgs = dd >= 0 ? argv.slice(dd + 1).map(parseScriptArg) : [];
   const { values: o, positionals } = parseArgs({
@@ -101,8 +104,8 @@ async function runCommand(kind: "run" | "compare", argv: string[]): Promise<numb
     process.stdout.write(HELP);
     return 0;
   }
-  const want = kind === "run" ? 1 : 2;
-  if (positionals.length !== want) fail(kind === "run" ? "run needs one script" : "compare needs two scripts");
+  if (positionals.length < 1 || positionals.length > 2) fail("give one script to run, or two to compare. See --help.");
+  const kind: "run" | "compare" = positionals.length === 1 ? "run" : "compare";
   for (const p of positionals) if (!fs.existsSync(p)) fail(`script not found: ${p}`);
 
   let scenario: Scenario, durationMs: number, traceIntervalMs: number, hangTimeoutMs: number;
@@ -153,8 +156,8 @@ async function runCommand(kind: "run" | "compare", argv: string[]): Promise<numb
   const states: JobState[] = jobs.map((job) => ({ job, live: new LiveStats(), status: "queued" }));
   const headerText =
     kind === "run"
-      ? `bitburner-sim gang run ${positionals[0]} · scenario ${scenario.name} · ${seeds.length > 1 ? `${seeds.length} seeds` : `seed ${seeds[0]}`}`
-      : `bitburner-sim gang compare ${positionals.join(" vs ")} · scenario ${scenario.name} · ${seeds.length} seeds · ${formatDuration(durationMs)}`;
+      ? `bitburner-sim gang ${positionals[0]} · scenario ${scenario.name} · ${seeds.length > 1 ? `${seeds.length} seeds` : `seed ${seeds[0]}`}`
+      : `bitburner-sim gang ${positionals.join(" vs ")} · scenario ${scenario.name} · ${seeds.length} seeds · ${formatDuration(durationMs)}`;
   const view = new LiveView(states, headerText, showProgress(o["no-progress"]!));
   const prefix = (s: JobState) => (states.length > 1 ? `[${s.job.label}] ` : "");
   view.start();
@@ -241,13 +244,5 @@ export async function main(argv: string[]): Promise<number> {
     return 0;
   }
   if (argv[0] !== "gang") fail(`unknown mechanic "${argv[0]}". Only "gang" is simulated so far. See --help.`);
-  const [cmd, ...rest] = argv.slice(1);
-  switch (cmd) {
-    case "run":
-      return runCommand("run", rest);
-    case "compare":
-      return runCommand("compare", rest);
-    default:
-      fail(`unknown command "gang ${cmd ?? ""}". See --help.`);
-  }
+  return runCommand(argv.slice(1));
 }

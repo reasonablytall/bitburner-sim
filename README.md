@@ -7,7 +7,7 @@ two versions of a script can be compared on identical random seeds.
 Only works for **gang** implementations so far.
 
 ```sh
-git clone <this repo> bitburner-sim && cd bitburner-sim && npm install && node bin/bitburner-sim.js gang run examples/warfare-gang.js
+git clone <this repo> bitburner-sim && cd bitburner-sim && npm install && node bin/bitburner-sim.js gang examples/warfare-gang.js
 ```
 
 ![HTML report](docs/report.png)
@@ -18,19 +18,19 @@ git clone <this repo> bitburner-sim && cd bitburner-sim && npm install && node b
 
 ```sh
 # Run a script for 24 game hours from a fresh gang
-bitburner-sim gang run dist/gang.js --duration 24h
+bitburner-sim gang dist/gang.js --duration 24h
 
 # Stop as soon as a goal is reached
-bitburner-sim gang run dist/gang.js --duration 3d --until territory>=1
+bitburner-sim gang dist/gang.js --duration 3d --until territory>=1
 
 # 20 seeds in parallel, reported as median and p10/p90
-bitburner-sim gang run dist/gang.js --seeds 20
+bitburner-sim gang dist/gang.js --seeds 20
 
 # Compare two scripts
-bitburner-sim gang compare dist/gang-old.js dist/gang.js
+bitburner-sim gang dist/gang-old.js dist/gang.js
 
 # Script arguments go after --
-bitburner-sim gang run dist/gang.js -- --aggressive 5
+bitburner-sim gang dist/gang.js -- --aggressive 5
 ```
 
 Every run writes an HTML report, the script's log and a time series to your temp folder and prints
@@ -42,8 +42,8 @@ Runs start from a fresh gang: Slum Snakes in BitNode 2, no members, $1b. Pipe JS
 change any part of that; anything left out keeps the fresh value:
 
 ```sh
-echo '{"faction":"NiteSec","player":{"money":0}}' | bitburner-sim gang run dist/gang.js
-bitburner-sim gang run dist/gang.js < mid-run.json
+echo '{"faction":"NiteSec","player":{"money":0}}' | bitburner-sim gang dist/gang.js
+bitburner-sim gang dist/gang.js < mid-run.json
 ```
 
 The full shape, with every field, is the `Scenario` type in
@@ -84,7 +84,7 @@ tick.
 the tests.
 
 ```
-bitburner-sim gang run examples/warfare-gang.js
+bitburner-sim gang examples/warfare-gang.js
 ```
 
 ## AI disclosure
