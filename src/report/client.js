@@ -306,59 +306,32 @@
 
   /** How many members are on each task: one 1px line per task (averaged over each sample interval). */
   /** Members per task, stacked: a 1px line at the top of each task's band over a light tint of its colour. */
-  function taskLines(parent, g) {
+  function stackedTasks(parent, g, title, perTask, empty, yMax) {
     const tk = g.tasks;
-    const used = tk.names.map((n, k) => [n, k]).filter(([, k]) => tk.totalMs[k] > 0);
+    const used = tk.names.map((n, k) => [n, k]).filter(([, k]) => perTask[k] && perTask[k].some((v) => v > 0));
     const n = g.t.length;
     const below = new Array(n).fill(0);
     const layers = used.map(([name, k]) => {
       const lo = below.slice();
-      const hi = lo.map((v, i) => v + (tk.members[k][i] || 0));
+      const hi = lo.map((v, i) => v + (perTask[k][i] || 0));
       for (let i = 0; i < n; i++) below[i] = hi[i];
-      return { label: name, color: g.taskColors[k], values: hi, band: { lo, hi }, bandAlpha: 0.1, raw: tk.members[k] };
+      // Draw a task's line only where it has members, so an empty layer doesn't paint over the one below.
+      const values = hi.map((v, i) => (perTask[k][i] > 0 || perTask[k][i - 1] > 0 || perTask[k][i + 1] > 0 ? v : null));
+      return { label: name, color: g.taskColors[k], values, band: { lo, hi }, bandAlpha: 0.1, raw: perTask[k] };
     });
     const yf = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
     chart(parent, {
-      title: "Members per task",
+      title,
       t: g.t,
       yFmt: yf,
       yMin: 0,
-      yMax: 12,
+      yMax: layers.length ? yMax : 1,
       lines: layers,
       body: (i) => layers.slice().reverse()
         .filter((l) => l.raw[i])
         .map((l) => `<div><i style="background:${l.color}"></i>${l.label}: ${yf(l.raw[i])}</div>`)
-        .join("") || `<div class="dim">no members</div>`,
+        .join("") || `<div class="dim">${empty}</div>`,
     });
-  }
-
-  /** Members on tasks that pay respect or money but paid them nothing, over time and in total. */
-  function tooHard(parent, g) {
-    const th = g.tooHard;
-    chart(parent, {
-      title: "Members on tasks too hard for them",
-      t: g.t,
-      yFmt: (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1)),
-      yMin: 0,
-      yMax: 1,
-      lines: [{ label: "members", color: T.warning, values: th.members }],
-    });
-    const all = g.tasks.totalMs.reduce((a, b) => a + b, 0) || 1;
-    const rows = (rec) => {
-      const e = Object.entries(rec).sort((a, b) => b[1] - a[1]);
-      const max = Math.max(1, ...e.map(([, v]) => v));
-      return e.map(([n, ms]) =>
-        `<div class="trow"><span class="tname">${esc(n)}</span><span class="tbar"><b style="width:${(ms / max) * 100}%;border-color:${T.warning}"></b></span>` +
-        `<span class="tval">${dur(ms)}</span></div>`).join("");
-    };
-    const box = document.createElement("div");
-    box.className = "chart";
-    box.innerHTML = th.totalMs
-      ? `<div class="chart-title">Too-hard member-time: ${dur(th.totalMs)} (${((th.totalMs / all) * 100).toFixed(1)}% of all member-time)</div>` +
-        `<div class="note">${th.stretches.toLocaleString()} times a member was on a task their stats were too low to earn respect or money from. First at ${dur(th.firstAtMs)}.</div>` +
-        `<div class="tasks"><div class="dim">by task</div>${rows(th.byTask)}<div class="dim" style="margin-top:8px">by member</div>${rows(th.byMember)}</div>`
-      : `<div class="chart-title">Too-hard member-time: none</div><div class="note">Every member earned respect or money from every paying task they were on.</div>`;
-    parent.appendChild(box);
   }
 
   /** Total member-time per task as plain HTML bars. */
@@ -644,10 +617,10 @@
         "Counted at every gang update, using the task each member had when the game credited gains. " +
           `The timeline shows each member's main task in each ${stepTxt} sample interval, with short ticks for other tasks done in that interval.` + seedNote,
       );
-      taskLines(grid, g);
+      stackedTasks(grid, g, "Members per task", g.tasks.members, "no members", 12);
       taskTotals(grid, g);
+      if (g.tooHard) stackedTasks(grid, g, "Members on tasks too hard for them", g.tooHard.taskMembers, "none");
       taskTimeline(grid, g);
-      if (g.tooHard) tooHard(grid, g);
     }
 
     for (const g of groups) {

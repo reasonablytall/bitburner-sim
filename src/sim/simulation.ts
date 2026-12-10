@@ -81,6 +81,8 @@ export interface TooHard {
   firstAtMs: number | null;
   /** Average number of members on a task too hard for them over each sample interval, aligned with Series.t. */
   members: number[];
+  /** The same, split by task: taskMembers[k] is for TaskUsage.names[k]. */
+  taskMembers: number[][];
 }
 
 function emptyStats(): Record<Stat, (number | null)[]> {
@@ -230,8 +232,9 @@ export class Simulation {
   private territoryTickPhase = 0;
   private tasks: TaskUsage = { names: [], totalMs: [], members: [] };
   private bucketTaskMs: number[] = [];
-  private tooHard: TooHard = { totalMs: 0, byTask: {}, byMember: {}, stretches: 0, firstAtMs: null, members: [] };
+  private tooHard: TooHard = { totalMs: 0, byTask: {}, byMember: {}, stretches: 0, firstAtMs: null, members: [], taskMembers: [] };
   private bucketTooHardMs = 0;
+  private bucketTooHardTaskMs: number[] = [];
   private tooHardNow = new Set<string>();
   /** Per task: when the next too-hard warning may fire, and the gap after it (doubles each time). */
   private tooHardWarn = new Map<string, { nextAt: number; gapMs: number }>();
@@ -645,6 +648,8 @@ export class Simulation {
       th.byTask[m.task] = (th.byTask[m.task] ?? 0) + ms;
       th.byMember[m.name] = (th.byMember[m.name] ?? 0) + ms;
       this.bucketTooHardMs += ms;
+      const k = this.tasks.names.indexOf(m.task);
+      this.bucketTooHardTaskMs[k] = (this.bucketTooHardTaskMs[k] ?? 0) + ms;
       if (!this.tooHardNow.has(key)) {
         th.stretches++;
         th.firstAtMs ??= this.now;
@@ -711,6 +716,12 @@ export class Simulation {
     while (this.tooHard.members.length < n - 1) this.tooHard.members.push(0);
     this.tooHard.members.push(span > 0 ? this.bucketTooHardMs / span : 0);
     this.bucketTooHardMs = 0;
+    for (let k = 0; k < this.tasks.names.length; k++) {
+      const arr = (this.tooHard.taskMembers[k] ??= []);
+      while (arr.length < n - 1) arr.push(0);
+      arr.push(span > 0 ? (this.bucketTooHardTaskMs[k] ?? 0) / span : 0);
+      this.bucketTooHardTaskMs[k] = 0;
+    }
     for (const [name, acc] of this.bucketMemberTask) {
       const rec = this.memberSeries[name];
       if (!rec) continue;
@@ -834,6 +845,10 @@ export class Simulation {
     const n = this.series.t.length;
     for (const arr of this.tasks.members) while (arr.length < n) arr.push(0);
     while (this.tooHard.members.length < n) this.tooHard.members.push(0);
+    for (let k = 0; k < this.tasks.names.length; k++) {
+      const arr = (this.tooHard.taskMembers[k] ??= []);
+      while (arr.length < n) arr.push(0);
+    }
     return this.tasks;
   }
 
