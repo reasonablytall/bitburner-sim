@@ -1,8 +1,9 @@
 # bitburner-sim
 
-Run your [Bitburner](https://github.com/bitburner-official/bitburner-src) scripts against a
-deterministic, time-accelerated simulation of the game. A day of game time takes a few seconds, and
-two versions of a script can be compared on identical random seeds.
+Run your [Bitburner](https://github.com/bitburner-official/bitburner-src)
+scripts against a real, time-accelerated simulation of the game. A day of game
+time takes a few seconds, and two versions of a script can be compared on
+identical random seeds.
 
 Only works for **gang** implementations so far.
 
@@ -80,12 +81,17 @@ tick.
 
 ## Development
 
-`npm install && npm link && npm run watch`, then run `bitburner-sim` from anywhere; `npm test` runs
-the tests.
+Start the build loop:
+```
+npm install && npm link && npm run watch
+```
 
+Then run `bitburner-sim` from anywhere:
 ```
 bitburner-sim gang examples/warfare-gang.js
 ```
+
+`npm test` runs the tests.
 
 ## AI disclosure
 
