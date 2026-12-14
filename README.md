@@ -50,6 +50,23 @@ bitburner-sim gang dist/gang.js < mid-run.json
 The full shape, with every field, is the `Scenario` type in
 [src/sim/scenario.ts](src/sim/scenario.ts).
 
+## AI disclosure
+
+This project was designed and written with substantial help from an LLM. The simulated game logic itself is not
+AI-written: it is Bitburner's own source, with only the changes listed in NOTICE.
+Please report anything that behaves differently from the real game.
+
+Don't let an LLM play bitburner for you. It defeats the purpose and it's No Fun.
+
+## How it works
+
+The gang code (`src/Gang/*` and its helpers) is bundled straight from a pinned bitburner-src commit,
+so the formulas, tasks, equipment, territory and clashes are the game's own. The few game systems
+it imports that aren't simulated (the player, factions, dialogs, save/load) are replaced with small
+stubs in `game/stubs/`. A virtual clock then jumps from one gang update to the next, with the script
+running in a `node:vm` sandbox. `npm run fidelity` checks the bundle against the full game, tick for
+tick.
+
 ### What the script can call
 
 Everything in `ns.gang` and `ns.formulas.gang` is the game's own code, and the basics around it work
@@ -70,15 +87,6 @@ script, `Math.random` is seeded, and `Date`, `performance.now` and timers run on
 game time. The only things that vary between runs are the script thread timings,
 which are real CPU time.
 
-## How it works
-
-The gang code (`src/Gang/*` and its helpers) is bundled straight from a pinned bitburner-src commit,
-so the formulas, tasks, equipment, territory and clashes are the game's own. The few game systems
-it imports that aren't simulated (the player, factions, dialogs, save/load) are replaced with small
-stubs in `game/stubs/`. A virtual clock then jumps from one gang update to the next, with the script
-running in a `node:vm` sandbox. `npm run fidelity` checks the bundle against the full game, tick for
-tick.
-
 ## Development
 
 Start the build loop:
@@ -92,14 +100,6 @@ bitburner-sim gang examples/warfare-gang.js
 ```
 
 `npm test` runs the tests.
-
-## AI disclosure
-
-This project was designed and written with substantial help from an LLM. The simulated game logic itself is not
-AI-written: it is Bitburner's own source, with only the changes listed in NOTICE.
-Please report anything that behaves differently from the real game.
-
-Don't let an LLM play bitburner for you. It defeats the purpose and it's No Fun.
 
 ## License
 
