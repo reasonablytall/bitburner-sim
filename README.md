@@ -13,7 +13,7 @@ git clone <this repo> bitburner-sim && cd bitburner-sim && npm install && node b
 
 ![HTML report](docs/report.png)
 
-![CLI output](docs/cli.png)
+![Terminal recording of a run](docs/demo.svg)
 
 ## Usage
 
