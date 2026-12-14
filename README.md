@@ -8,12 +8,12 @@ script can be compared on identical random seeds.
 Only works for **gang** implementations so far.
 
 ```sh
-git clone <this repo> bitburner-sim && cd bitburner-sim && npm install && node bin/bitburner-sim.js gang examples/warfare-gang.js
+git clone https://github.com/reasonablytall/bitburner-sim.git && cd bitburner-sim && npm install && node bin/bitburner-sim.js gang examples/warfare-gang.js
 ```
 
-![HTML report](docs/report.png)
-
 ![Terminal recording of a run](docs/demo.svg)
+
+![HTML report](docs/report.png)
 
 ## Usage
 
