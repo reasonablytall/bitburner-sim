@@ -37,7 +37,7 @@ export async function runGang(ns, { warfare = false } = {}) {
     }
 
     if (warfare) {
-      const engage = minWin > 0.55 && info.territory < 1;
+      const engage = minWin > 0.6 && info.territory < 1;
       if (engage !== info.territoryWarfareEngaged) {
         ns.gang.setTerritoryWarfare(engage);
         ns.tprint(`Territory warfare ${engage ? "on" : "off"} (min win chance ${(minWin * 100).toFixed(1)}%)`);
