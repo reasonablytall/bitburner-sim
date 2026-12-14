@@ -1,5 +1,7 @@
 # bitburner-sim
 
+[![CI](https://github.com/reasonablytall/bitburner-sim/actions/workflows/ci.yml/badge.svg)](https://github.com/reasonablytall/bitburner-sim/actions/workflows/ci.yml)
+
 Run your [Bitburner](https://github.com/bitburner-official/bitburner-src)
 scripts against a real, time-accelerated simulation of the game to rapidly test
 optimizations. A day of game time takes a few seconds, and two versions of a
@@ -8,8 +10,17 @@ script can be compared on identical random seeds.
 Only works for **gang** implementations so far.
 
 ```sh
+npm install -g bitburner-sim
+bitburner-sim gang my-gang.js
+```
+
+Or try the bundled example from a clone:
+
+```sh
 git clone https://github.com/reasonablytall/bitburner-sim.git && cd bitburner-sim && npm install && node bin/bitburner-sim.js gang examples/warfare-gang.js
 ```
+
+Needs Node 20 or later.
 
 ![Terminal recording of a run](docs/demo.svg)
 
@@ -91,7 +102,15 @@ Then run `bitburner-sim` from anywhere:
 bitburner-sim gang examples/warfare-gang.js
 ```
 
-`npm test` runs the tests.
+`npm test` runs the tests. CI runs them on every push and pull request, along with two checks
+against the pinned bitburner-src (`npm run fetch-game` first, then `npm ci` in
+`vendor/bitburner-src` with Node 24):
+
+- `npm run check:game` rebuilds `game/generated/` and fails if it differs from what is committed.
+- `npm run fidelity` runs the same seeded scenario in the real game and in the bundle.
+
+Releases: `npm version <patch|minor|major> && git push --follow-tags` publishes to npm from the
+Release workflow.
 
 ## AI disclosure
 

@@ -1,0 +1,58 @@
+name: Release
+
+# Publishes to npm when a version tag is pushed:
+#   npm version patch   # or minor / major; commits and tags vX.Y.Z
+#   git push --follow-tags
+#
+# Needs an npm automation token in the repository secret NPM_TOKEN. Run it by hand
+# (Actions > Release > Run workflow) for a dry run that packs and checks without publishing.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Pack and check only, don't publish
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write # npm provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run smoke:pack
+      - name: Tag matches package.json version
+        if: github.event_name == 'push'
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} doesn't match package.json version ${version}"
+            exit 1
+          fi
+      - name: Dry run
+        if: github.event_name == 'workflow_dispatch' && inputs.dry-run
+        run: npm publish --dry-run
+      - name: Publish to npm
+        if: github.event_name == 'push' || !inputs.dry-run
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            echo "::error::The NPM_TOKEN repository secret isn't set, so there's nothing to publish with."
+            exit 1
+          fi
+          npm publish --provenance --access public

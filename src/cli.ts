@@ -92,6 +92,21 @@ const RUN_OPTIONS = {
 } as const;
 
 /** One script runs it; two scripts compare them on the same seeds. */
+// Read all of stdin. A stream rather than fs.readFileSync(0), which throws EAGAIN when stdin is a
+// non-blocking pipe that has no data yet. If stdin stays open and silent, say what we're waiting for.
+async function readStdin(): Promise<string> {
+  const hint = setTimeout(() => {
+    process.stderr.write("bitburner-sim: waiting for scenario JSON on stdin (use < /dev/null for a fresh gang)\n");
+  }, 3000);
+  const chunks: Buffer[] = [];
+  try {
+    for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  } finally {
+    clearTimeout(hint);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 async function runCommand(argv: string[]): Promise<number> {
   const dd = argv.indexOf("--");
   const scriptArgs = dd >= 0 ? argv.slice(dd + 1).map(parseScriptArg) : [];
@@ -112,7 +127,7 @@ async function runCommand(argv: string[]): Promise<number> {
   let until;
   try {
     // Scenario JSON on stdin, when stdin isn't a terminal; otherwise a fresh gang.
-    scenario = parseScenario(process.stdin.isTTY ? "" : fs.readFileSync(0, "utf8"));
+    scenario = parseScenario(process.stdin.isTTY ? "" : await readStdin());
     durationMs = parseDuration(o.duration!);
     // About 1,500 samples per run, on a multiple of the gang's 2s update.
     traceIntervalMs = Math.max(2000, Math.round(durationMs / 1500 / 2000) * 2000);

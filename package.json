@@ -2,6 +2,14 @@
   "name": "bitburner-sim",
   "version": "0.1.0",
   "description": "Run Bitburner scripts against a deterministic, time-accelerated simulation of the game's mechanics (gangs first).",
+  "keywords": [
+    "bitburner",
+    "gang",
+    "simulator",
+    "simulation",
+    "netscript",
+    "cli"
+  ],
   "type": "module",
   "bin": {
     "bitburner-sim": "bin/bitburner-sim.js"
@@ -26,7 +34,9 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --test test/*.test.mjs",
     "fidelity": "sh scripts/fidelity.sh",
-    "prepare": "node scripts/build.mjs"
+    "prepare": "node scripts/build.mjs",
+    "check:game": "sh scripts/check-game.sh",
+    "smoke:pack": "sh scripts/smoke-pack.sh"
   },
   "dependencies": {
     "esbuild": "^0.25.0"
